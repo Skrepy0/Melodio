@@ -23,8 +23,7 @@ npm-debug.log*
 /.sass-cache
 /.sourcemaps
 /.versions
-/.vscode/*
-!/.vscode/extensions.json
+build
 /coverage
 /dist
 /node_modules
@@ -33,7 +32,8 @@ npm-debug.log*
 /www
 /tests/e2e/screenshots/*
 .claude/*
-
+.dsh/*
+superpowers
 # Local environment overrides
 .env.local
 .env.*.local
