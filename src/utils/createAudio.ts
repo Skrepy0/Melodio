@@ -1,6 +1,7 @@
 import { registerPlugin } from '@capacitor/core'
 import type { NativeAudioPlugin, SongItem } from '@/plugins/native-audio/definitions'
 import { useAppStore } from '@/stores/app'
+import type { PlayMode } from '@/utils/interface'
 
 const NativeAudio = registerPlugin<NativeAudioPlugin>('NativeAudio')
 export type AudioEvent =
@@ -66,6 +67,18 @@ export class NativeAudioPlayer {
 
   async setRepeatMode(repeatOne: boolean) {
     await NativeAudio.setRepeatMode({ repeatOne })
+  }
+
+  async setPlayMode(mode: PlayMode) {
+    await NativeAudio.setPlayMode({ mode })
+  }
+
+  async next() {
+    await NativeAudio.next()
+  }
+
+  async previous() {
+    await NativeAudio.previous()
   }
 
   async setPlayQueueRepeat(enabled: boolean) {

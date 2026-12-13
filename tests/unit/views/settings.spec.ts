@@ -115,6 +115,17 @@ function link(wrapper: any, title: string) {
 }
 
 describe('SettingsPage', () => {
+  it('selects and saves the shuffle behavior in playback settings', async () => {
+    const wrapper = mountPage(PlaybackSettingsPage)
+    const selector = wrapper.findComponent(HorizontalSelect)
+    expect(selector.exists()).toBe(true)
+    expect(selector.props('modelValue')).toBe('queue')
+    selector.vm.$emit('update:modelValue', 'playback')
+    await nextTick()
+    expect(useAppStore().getShuffleBehavior()).toBe('playback')
+    expect(localStorage.getItem('shuffleBehavior')).toBe('playback')
+    expect(selector.props('modelValue')).toBe('playback')
+  })
   it('renders six categories without redundant groups', async () => {
     const wrapper = mountPage(SettingsPage)
     await nextTick()

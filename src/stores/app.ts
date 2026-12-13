@@ -54,6 +54,8 @@ export const useAppStore = defineStore('app', () => {
     initPlayMode,
     setPlayMode,
     getPlayMode,
+    getShuffleBehavior,
+    setShuffleBehavior,
     addSongList,
     setSongListById,
     setSongListDataById,
@@ -246,7 +248,7 @@ export const useAppStore = defineStore('app', () => {
       // snapshot we just restored from localStorage.
       await reconcilePlaybackState()
       await initCanFetchCoverFromWeb()
-      await audio.setRepeatMode(playMode.value === 'repeatOne')
+      await audio.setPlayMode(playMode.value)
       await audio.setPlayQueueRepeat(playQueueRepeat.value)
       initFlag.value = true
     }
@@ -280,6 +282,8 @@ export const useAppStore = defineStore('app', () => {
     setSongListDataById,
     delectSongListById,
     getPlayMode,
+    getShuffleBehavior,
+    setShuffleBehavior,
     setPlayMode,
     playQueue,
     playData,

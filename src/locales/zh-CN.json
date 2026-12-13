@@ -80,7 +80,8 @@
     "speed": "播放速度",
     "playMode": {
       "sequential": "顺序播放",
-      "repeatOne": "单曲循环"
+      "repeatOne": "单曲循环",
+      "shuffle": "随机播放"
     },
     "queueHeader": "播放队列 ({count})",
     "dragHint": "拖动调整顺序",
@@ -294,6 +295,13 @@
       "each_song_ave_timeout": "单首歌曲搜索时长（秒）",
       "each_song_ave_timeout_desc": "分配给每个歌曲的平均搜索时间限制, 单位为秒"
     },
+    "shuffle": {
+      "title": "随机方式",
+      "queue": "打乱队列",
+      "playback": "随机播放模式",
+      "queueDesc": "点击播放器的打乱按钮，重新排列当前歌曲之后的队列。",
+      "playbackDesc": "通过播放模式按钮切换随机播放，每轮不重复，队列顺序保持不变，仍可拖动排序。"
+    },
     "accessibility": {
       "lyricsRetryCount": "歌词搜索自动重试次数",
       "lyricsRetryCountDesc": "搜索失败或未找到歌词时自动重试，范围 0～10 次；0 为关闭，不含首次搜索。",
@@ -318,7 +326,7 @@
       "clearCoverCacheConfirm": "确定要清除所有已缓存的封面吗？",
       "clearCoverCacheSuccess": "已清除已缓存的封面数据",
       "playQueueRepeat": "播放队列循环",
-      "playQueueRepeatDesc": "播放到队尾后回到第一首继续，第一首的上一首为最后一首，整个队列双向循环"
+      "playQueueRepeatDesc": "顺序播放时循环队列；随机播放时播完一轮后开始新一轮。关闭后播完队列或随机一轮即停止。"
     },
     "categories": {
       "appearance": {

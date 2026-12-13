@@ -33,12 +33,15 @@ const progressPercent = computed(() =>
 )
 
 const playMode = computed(() => appStore.getPlayMode())
+const shufflePlayback = computed(() => appStore.getShuffleBehavior() === 'playback')
 const playModeIcon = computed(() =>
-  playMode.value === 'repeatOne' ? 'mdi:repeat-once' : 'mdi:repeat'
+  playMode.value === 'shuffle'
+    ? 'mdi:shuffle-variant'
+    : playMode.value === 'repeatOne'
+      ? 'mdi:repeat-once'
+      : 'mdi:repeat'
 )
-const playModeText = computed(() =>
-  playMode.value === 'sequential' ? t('player.playMode.sequential') : t('player.playMode.repeatOne')
-)
+const playModeText = computed(() => t(`player.playMode.${playMode.value}`))
 
 const localQueue = ref<Song[]>(appStore.getPlayQueue())
 watch(
@@ -246,7 +249,10 @@ const togglePlay = () => {
 }
 
 const togglePlayMode = () => {
-  const next: PlayMode = playMode.value === 'sequential' ? 'repeatOne' : 'sequential'
+  const modes: PlayMode[] = shufflePlayback.value
+    ? ['sequential', 'repeatOne', 'shuffle']
+    : ['sequential', 'repeatOne']
+  const next = modes[(modes.indexOf(playMode.value) + 1) % modes.length]
   appStore.setPlayMode(next)
 }
 
@@ -1103,7 +1109,7 @@ onUnmounted(() => {
         <button
           :aria-label="t('player.a11y.playMode')"
           :title="playModeText"
-          :class="{ active: playMode === 'repeatOne' }"
+          :class="{ active: playMode !== 'sequential' }"
           class="control-btn small"
           type="button"
           @click="togglePlayMode"
@@ -1135,6 +1141,7 @@ onUnmounted(() => {
           <Icon :width="34" icon="mdi:skip-next" />
         </button>
         <button
+          :disabled="shufflePlayback"
           :aria-label="t('player.a11y.shuffle')"
           class="control-btn small"
           type="button"
@@ -1500,12 +1507,17 @@ onUnmounted(() => {
     background-color var(--duration-fast) ease,
     opacity var(--duration-fast) ease;
 
-  &:hover {
+  &:hover:not(:disabled) {
     background: var(--header-back-hover);
   }
 
-  &:active {
+  &:active:not(:disabled) {
     background: var(--hairline-strong);
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.4;
   }
 
   &.small {

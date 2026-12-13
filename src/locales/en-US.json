@@ -80,7 +80,8 @@
     "speed": "Playback speed",
     "playMode": {
       "sequential": "Sequential",
-      "repeatOne": "Repeat One"
+      "repeatOne": "Repeat One",
+      "shuffle": "Shuffle"
     },
     "queueHeader": "Play Queue ({count})",
     "dragHint": "Drag to reorder",
@@ -294,6 +295,13 @@
       "each_song_ave_timeout": "Per-song search timeout (seconds)",
       "each_song_ave_timeout_desc": "Average time limit (in seconds) allocated to search each song."
     },
+    "shuffle": {
+      "title": "Shuffle behavior",
+      "queue": "Shuffle queue",
+      "playback": "Shuffle playback",
+      "queueDesc": "Use the player's shuffle button to reorder tracks after the current song.",
+      "playbackDesc": "Select shuffle with the playback mode button. Each round plays without repeats. Queue order stays unchanged and drag-to-reorder remains available."
+    },
     "accessibility": {
       "lyricsRetryCount": "Automatic lyrics search retries",
       "lyricsRetryCountDesc": "Retry failed or empty searches 0–10 times. Set 0 to disable. Excludes the initial search.",
@@ -318,7 +326,7 @@
       "clearCoverCacheConfirm": "Clear every cached cover?",
       "clearCoverCacheSuccess": "Cached cover has been cleared",
       "playQueueRepeat": "Queue repeat",
-      "playQueueRepeatDesc": "Wraps from the last track back to the first and from the first back to the last, looping the whole queue in both directions"
+      "playQueueRepeatDesc": "Loops the queue in sequential playback or starts a new shuffle round. When disabled, playback stops after the queue or one shuffle round."
     },
     "categories": {
       "appearance": {

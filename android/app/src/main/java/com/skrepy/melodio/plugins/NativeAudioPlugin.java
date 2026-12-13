@@ -131,6 +131,8 @@ public class NativeAudioPlugin extends Plugin {
     private String album = "";
     private int durationSec = 0;
     private boolean repeatOne = false;
+    private boolean shufflePlayback = false;
+    private final ShuffleNavigator shuffleNavigator = new ShuffleNavigator(new java.util.Random());
     private float playbackSpeed = 1.0f;
     private final CoverResolver coverResolver = new CoverResolver();
     /**
@@ -280,7 +282,7 @@ public class NativeAudioPlugin extends Plugin {
                 mediaPlayer.start();
                 updateState(true);
                 startProgress();
-            } else if (currentIndex + 1 < playlist.size()) {
+            } else if (shufflePlayback || currentIndex + 1 < playlist.size()) {
                 // Sequential mode: advance while there is a next track.
                 nextInternal();
             } else {
@@ -409,7 +411,34 @@ public class NativeAudioPlugin extends Plugin {
     public void setRepeatMode(PluginCall call) {
         boolean repeat = Boolean.TRUE.equals(call.getBoolean("repeatOne", false));
         this.repeatOne = repeat;
+        this.shufflePlayback = false;
         Log.d(TAG, "Repeat mode set to: " + repeat);
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void setPlayMode(PluginCall call) {
+        String mode = call.getString("mode", "sequential");
+        if (!"sequential".equals(mode) && !"repeatOne".equals(mode) && !"shuffle".equals(mode)) {
+            call.reject("Invalid play mode");
+            return;
+        }
+        boolean shuffle = "shuffle".equals(mode);
+        if (shuffle && !shufflePlayback) shuffleNavigator.reset(shuffleKeys(), currentIndex);
+        shufflePlayback = shuffle;
+        repeatOne = "repeatOne".equals(mode);
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void next(PluginCall call) {
+        nextInternal();
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void previous(PluginCall call) {
+        prevInternal();
         call.resolve();
     }
 
@@ -466,6 +495,7 @@ public class NativeAudioPlugin extends Plugin {
         if (index >= 0 && index < playlist.size()) {
             boolean sameTrack = index == currentIndex;
             currentIndex = index;
+            if (shufflePlayback) shuffleNavigator.select(index);
             Log.d(TAG, "Current index updated to: " + index);
             if (!sameTrack) {
                 // The selected track changed without loading it: its progress is
@@ -491,6 +521,10 @@ public class NativeAudioPlugin extends Plugin {
             return;
         }
 
+        // Keep the current track attached to its identity when the visible queue moves.
+        List<String> oldKeys = shuffleKeys();
+        String currentKey = currentIndex >= 0 && currentIndex < oldKeys.size()
+                ? oldKeys.get(currentIndex) : null;
         playlist.clear();
         for (int i = 0; i < arr.length(); i++) {
             try {
@@ -510,9 +544,14 @@ public class NativeAudioPlugin extends Plugin {
             }
         }
 
+        List<String> newKeys = shuffleKeys();
+        if (currentKey != null && newKeys.contains(currentKey)) {
+            currentIndex = newKeys.indexOf(currentKey);
+        }
         if (currentIndex < 0 || currentIndex >= playlist.size()) {
             currentIndex = -1;
         }
+        if (shufflePlayback) shuffleNavigator.sync(newKeys, currentIndex);
 
         if (playlist.isEmpty()) {
             // The queue was cleared (e.g. the web layer emptied it). Leaving a
@@ -546,6 +585,17 @@ public class NativeAudioPlugin extends Plugin {
             Log.d(TAG, "Playlist set: " + playlist.size() + " songs. First URL: " + (playlist.isEmpty() ? "none" : playlist.getFirst().url) + ", currentIndex=" + currentIndex);
         }
         call.resolve();
+    }
+
+    private List<String> shuffleKeys() {
+        List<String> keys = new java.util.ArrayList<>();
+        java.util.Map<String, Integer> occurrences = new java.util.HashMap<>();
+        for (SongItem song : playlist) {
+            int occurrence = occurrences.containsKey(song.url) ? occurrences.get(song.url) : 0;
+            occurrences.put(song.url, occurrence + 1);
+            keys.add(song.url + "\n" + occurrence);
+        }
+        return keys;
     }
 
     /**
@@ -721,6 +771,7 @@ public class NativeAudioPlugin extends Plugin {
         rejectPendingCall("superseded by newer playIndex call");
 
         pendingPlayCall = call;
+        if (shufflePlayback) shuffleNavigator.select(index);
         loadAndPlay(index, autoPlay);
     }
 
@@ -1010,6 +1061,23 @@ public class NativeAudioPlugin extends Plugin {
 
     private void nextInternal() {
         if (playlist.isEmpty()) return;
+        if (shufflePlayback) {
+            int next = shuffleNavigator.next(playQueueRepeat);
+            if (next >= 0) {
+                loadAndPlay(next, isPlaying);
+            } else {
+                // Completion has already stopped MediaPlayer, so pauseInternal alone
+                // would leave isPlaying and the notification claiming playback.
+                if (prepared && mediaPlayer.isPlaying()) mediaPlayer.pause();
+                isPlaying = false;
+                updateState(false);
+                stopProgress();
+                notifyPlayState(false);
+                persistPlaybackState();
+                showNotification(false);
+            }
+            return;
+        }
         if (!repeatOne && currentIndex + 1 >= playlist.size() && !playQueueRepeat) {
             // Sequential mode: the queue is finished, do not wrap around.
             Log.d(TAG, "nextInternal: end of playlist (sequential mode)");
@@ -1025,6 +1093,11 @@ public class NativeAudioPlugin extends Plugin {
 
     private void prevInternal() {
         if (playlist.isEmpty()) return;
+        if (shufflePlayback) {
+            int previous = shuffleNavigator.previous();
+            if (previous >= 0) loadAndPlay(previous, isPlaying);
+            return;
+        }
         if (!repeatOne && currentIndex <= 0 && !playQueueRepeat) {
             Log.d(TAG, "prevInternal: start of playlist (sequential mode)");
             return;

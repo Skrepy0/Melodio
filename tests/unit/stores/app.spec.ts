@@ -1,6 +1,7 @@
 import { Capacitor } from '@capacitor/core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAppStore } from '@/stores/app'
+import { usePlayerStore } from '@/stores/player'
 import type { DownloadTaskSnapshot } from '@/utils/interface'
 import { emitNative, mockMethod, resetPlugins } from '../helpers/capacitor'
 import { makePlaylist, makeSong, makeSongs } from '../helpers/factories'
@@ -185,6 +186,71 @@ describe('init', () => {
 })
 
 describe('play queue', () => {
+  it('waits for reordered native playlist before applying its new current index', async () => {
+    const store = useAppStore()
+    store.setShuffleBehavior('playback')
+    store.setPlayMode('shuffle')
+    const songs = makeSongs(3)
+    let finishPlaylist: () => void = () => {}
+    const playlist = native(
+      'setPlaylist',
+      () =>
+        new Promise<void>((resolve) => {
+          finishPlaylist = resolve
+        })
+    )
+    const index = native('setCurrentIndex')
+    store.setPlayQueue([songs[2], songs[0], songs[1]])
+    const updating = store.setCurrentIndex(1)
+    await vi.waitFor(() => expect(playlist).toHaveBeenCalled())
+    expect(index).not.toHaveBeenCalled()
+    finishPlaylist()
+    await updating
+    expect(index).toHaveBeenCalledWith({ index: 1 })
+  })
+  it('persists shuffle behavior and exits shuffle when returning to queue shuffling', async () => {
+    const store = useAppStore()
+    expect(store.getShuffleBehavior()).toBe('queue')
+    store.setShuffleBehavior('playback')
+    store.setPlayMode('shuffle')
+    const mode = native('setPlayMode')
+    await vi.waitFor(() => expect(mode).toHaveBeenCalledWith({ mode: 'shuffle' }))
+    expect(localStorage.getItem('shuffleBehavior')).toBe('playback')
+    freshPinia()
+    const restored = useAppStore()
+    usePlayerStore().initPlayMode()
+    expect(restored.getShuffleBehavior()).toBe('playback')
+    expect(restored.getPlayMode()).toBe('shuffle')
+    restored.setShuffleBehavior('queue')
+    expect(restored.getPlayMode()).toBe('sequential')
+    expect(localStorage.getItem('playMode')).toBe('sequential')
+  })
+
+  it('uses native shuffle navigation even at the visible queue boundaries', async () => {
+    const store = useAppStore()
+    store.setPlayQueue(makeSongs(3))
+    store.setShuffleBehavior('playback')
+    store.setPlayMode('shuffle')
+    store.setPlayQueueRepeat(false)
+    store.getPlayData().currentIndex = 2
+    const next = native('next')
+    const previous = native('previous')
+    const indexed = native('playIndex')
+    await store.nextSong()
+    store.getPlayData().currentIndex = 0
+    await store.prevSong()
+    expect(next).toHaveBeenCalledOnce()
+    expect(previous).toHaveBeenCalledOnce()
+    expect(indexed).not.toHaveBeenCalled()
+  })
+
+  it('normalizes a saved shuffle mode when queue shuffling is selected', () => {
+    localStorage.setItem('playMode', 'shuffle')
+    const store = useAppStore()
+    usePlayerStore().initPlayMode()
+    expect(store.getPlayMode()).toBe('sequential')
+  })
+
   it('adds songs individually and in bulk', async () => {
     const store = useAppStore()
     const [a, b, c] = makeSongs(3)

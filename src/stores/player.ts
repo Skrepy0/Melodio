@@ -1,8 +1,8 @@
 import { useSettingsStore } from './settings'
 
-import { Playlist, PlayMode, Song } from '@/utils/interface'
+import { Playlist, PlayMode, Song, type ShuffleBehavior } from '@/utils/interface'
 import { defineStore } from 'pinia'
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { audio, getEmbeddedCover } from '@/utils/createAudio'
 import {
   fetchCoverFromWeb,
@@ -194,14 +194,27 @@ export const usePlayerStore = defineStore('player', () => {
   })
 
   const playMode = ref<PlayMode>('sequential')
+  const shuffleBehavior = ref<ShuffleBehavior>(
+    localStorage.getItem('shuffleBehavior') === 'playback' ? 'playback' : 'queue'
+  )
+
+  function getShuffleBehavior() {
+    return shuffleBehavior.value
+  }
+
+  function setShuffleBehavior(value: ShuffleBehavior) {
+    shuffleBehavior.value = value
+    localStorage.setItem('shuffleBehavior', value)
+    if (value === 'queue' && playMode.value === 'shuffle') setPlayMode('sequential')
+  }
 
   function isValidMode(mode: any): mode is PlayMode {
-    return mode === 'sequential' || mode === 'repeatOne'
+    return mode === 'sequential' || mode === 'repeatOne' || mode === 'shuffle'
   }
 
   function initPlayMode() {
     const mode = localStorage.getItem('playMode')
-    if (isValidMode(mode)) playMode.value = mode
+    if (isValidMode(mode)) setPlayMode(mode)
   }
 
   const isSwitchingSong = ref(false)
@@ -219,8 +232,8 @@ export const usePlayerStore = defineStore('player', () => {
 
   const songLists = ref<Playlist[]>([])
 
-  function setPlayMode(val: 'sequential' | 'repeatOne') {
-    playMode.value = val
+  function setPlayMode(val: PlayMode) {
+    playMode.value = val === 'shuffle' && shuffleBehavior.value !== 'playback' ? 'sequential' : val
     localStorage.setItem('playMode', playMode.value)
   }
 
@@ -512,55 +525,61 @@ export const usePlayerStore = defineStore('player', () => {
     await audio.refreshCurrentMetadata()
   }
 
+  let playlistSync: Promise<void> = Promise.resolve()
+
   watch(
     playQueue,
-    async (newQueue) => {
-      const currentVersion = ++updateVersion
+    (newQueue) => {
+      const syncQueue = async () => {
+        const currentVersion = ++updateVersion
 
-      if (!newQueue.length) {
-        coverLookupAbort?.abort()
-        coverLookupAbort = null
-        await audio.setPlaylist([])
-        return
-      }
-
-      try {
-        const playlistItems = await buildNativePlaylist(newQueue)
-
-        // 检查版本号
-        if (currentVersion !== updateVersion) return
-
-        await audio.setPlaylist(playlistItems)
-
-        // 修正索引
-        if (playData.value.currentIndex >= playlistItems.length) {
-          playData.value.currentIndex = 0
-          savePlayData()
+        if (!newQueue.length) {
+          coverLookupAbort?.abort()
+          coverLookupAbort = null
+          await audio.setPlaylist([])
+          return
         }
 
-        // Look up missing artwork in the background; playback starts with the
-        // local cover (or the default icon) and the notification updates when
-        // the web result arrives.
-        void resolveQueueCovers(newQueue, currentVersion)
-      } catch (error) {
-        // 降级（极少发生，因为现在没有异步操作）
-        console.error('构建播放列表失败', error)
-        if (currentVersion !== updateVersion) return
-        const fallbackList = newQueue.map((s) => ({
-          url: s.uri,
-          title: s.title,
-          artist: s.artist || 'Unknown',
-          album: s.album || '',
-          lyric: s.lyric,
-          duration: s.duration,
-          coverUrl: getNativeCoverUrl(s, canFetchCoverFromWeb.value),
-        }))
-        await audio.setPlaylist(fallbackList)
-        if (playData.value.currentIndex >= fallbackList.length) {
-          playData.value.currentIndex = 0
-          savePlayData()
+        try {
+          const playlistItems = await buildNativePlaylist(newQueue)
+
+          // 检查版本号
+          if (currentVersion !== updateVersion) return
+
+          await audio.setPlaylist(playlistItems)
+
+          // 修正索引
+          if (playData.value.currentIndex >= playlistItems.length) {
+            playData.value.currentIndex = 0
+            savePlayData()
+          }
+
+          // Look up missing artwork in the background; playback starts with the
+          // local cover (or the default icon) and the notification updates when
+          // the web result arrives.
+          void resolveQueueCovers(newQueue, currentVersion)
+        } catch (error) {
+          // 降级（极少发生，因为现在没有异步操作）
+          console.error('构建播放列表失败', error)
+          if (currentVersion !== updateVersion) return
+          const fallbackList = newQueue.map((s) => ({
+            url: s.uri,
+            title: s.title,
+            artist: s.artist || 'Unknown',
+            album: s.album || '',
+            lyric: s.lyric,
+            duration: s.duration,
+            coverUrl: getNativeCoverUrl(s, canFetchCoverFromWeb.value),
+          }))
+          await audio.setPlaylist(fallbackList)
+          if (playData.value.currentIndex >= fallbackList.length) {
+            playData.value.currentIndex = 0
+            savePlayData()
+          }
         }
       }
+      playlistSync = syncQueue()
+      return playlistSync
     },
     { deep: true, immediate: true }
   )
@@ -573,7 +592,7 @@ export const usePlayerStore = defineStore('player', () => {
   )
 
   watch(playMode, (newMode) => {
-    audio.setRepeatMode(newMode === 'repeatOne').then((r) => console.log('repeatOne', r))
+    void audio.setPlayMode(newMode).catch((error) => console.warn('Play mode sync failed', error))
   })
 
   /** Throttle for writing playback progress to localStorage. */
@@ -729,6 +748,10 @@ export const usePlayerStore = defineStore('player', () => {
 
     switchPromise = (async () => {
       try {
+        if (playMode.value === 'shuffle') {
+          await audio.next()
+          return
+        }
         // Sequential mode plays through the queue and stops at the end; only
         // repeatOne (handled natively) wraps around.
         if (
@@ -765,6 +788,10 @@ export const usePlayerStore = defineStore('player', () => {
 
     switchPromise = (async () => {
       try {
+        if (playMode.value === 'shuffle') {
+          await audio.previous()
+          return
+        }
         // Sequential mode does not wrap backwards either.
         if (
           !playQueueRepeat.value &&
@@ -824,7 +851,15 @@ export const usePlayerStore = defineStore('player', () => {
 
   async function setCurrentIndex(index: number) {
     const request = ++currentIndexRequest
+    const queueAtRequest = playQueue.value
     try {
+      // Drag-end can arrive in the same tick as the queue reorder. Apply the
+      // index only after that queue has reached native, or it selects an old row.
+      if (playMode.value === 'shuffle') {
+        await nextTick()
+        await playlistSync
+        if (request !== currentIndexRequest || queueAtRequest !== playQueue.value) return
+      }
       // Prefer the native player's confirmation before committing the index;
       // the playlist may be mid-update, so a rejection still keeps the local
       // value (the following playIndex re-syncs it).
@@ -1017,6 +1052,9 @@ export const usePlayerStore = defineStore('player', () => {
     webViewMayBeDestroyed,
     playData,
     playMode,
+    shuffleBehavior,
+    getShuffleBehavior,
+    setShuffleBehavior,
     isValidMode,
     initPlayMode,
     isSwitchingSong,

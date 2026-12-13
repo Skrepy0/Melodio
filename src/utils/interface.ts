@@ -178,7 +178,8 @@ export const emptySong = {
   year: 0,
   albumArtUri: '',
 }
-export type PlayMode = 'sequential' | 'repeatOne'
+export type PlayMode = 'sequential' | 'repeatOne' | 'shuffle'
+export type ShuffleBehavior = 'queue' | 'playback'
 
 export type ClientKey = keyof typeof musicClientsConfig
 

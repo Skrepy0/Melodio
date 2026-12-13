@@ -1,6 +1,6 @@
 /// <reference types="vitest" />
 import pkg from './package.json'
-import { mdiIcons } from './build/mdiIcons'
+import { mdiIcons } from './scripts/mdiIcons'
 import legacy from '@vitejs/plugin-legacy'
 import vue from '@vitejs/plugin-vue'
 import path from 'path'

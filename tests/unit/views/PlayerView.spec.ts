@@ -51,6 +51,73 @@ function seedQueue() {
 }
 
 describe('PlayerView', () => {
+  it('still drags queue entries while shuffle playback is active', async () => {
+    const { store, songs } = seedQueue()
+    store.setShuffleBehavior('playback')
+    store.setPlayMode('shuffle')
+    const wrapper = mountComponent(PlayerView, { attachTo: document.body })
+    const rows = wrapper.findAll('.queue-item')
+    const source = rows[0].element as HTMLElement
+    source.setPointerCapture = vi.fn()
+    const original = Object.getOwnPropertyDescriptor(document, 'elementsFromPoint')
+    Object.defineProperty(document, 'elementsFromPoint', {
+      configurable: true,
+      value: () => [rows[1].element],
+    })
+    try {
+      await rows[0].find('.drag-handle').trigger('pointerdown', {
+        button: 0,
+        pointerId: 7,
+        pointerType: 'mouse',
+      })
+      const move = new Event('pointermove', { bubbles: true, cancelable: true })
+      Object.assign(move, { pointerId: 7, clientX: 10, clientY: 100 })
+      document.dispatchEvent(move)
+      await nextTick()
+      document.dispatchEvent(Object.assign(new Event('pointerup'), { pointerId: 7 }))
+      await vi.waitFor(() => expect(store.getPlayData().currentIndex).toBe(1))
+      expect(store.getPlayQueue().map((song) => song.id)).toEqual([
+        songs[1].id,
+        songs[0].id,
+        songs[2].id,
+      ])
+      expect(store.getPlayMode()).toBe('shuffle')
+      expect(store.currentSong?.id).toBe(songs[0].id)
+    } finally {
+      wrapper.unmount()
+      if (original) Object.defineProperty(document, 'elementsFromPoint', original)
+      else Reflect.deleteProperty(document, 'elementsFromPoint')
+    }
+  })
+  it('locks queue shuffle in playback behavior and unlocks it for queue shuffling', async () => {
+    const { store, songs } = seedQueue()
+    store.setShuffleBehavior('playback')
+    const wrapper = mountComponent(PlayerView)
+    const shuffleButton = wrapper.find('button[aria-label="打乱队列"]')
+    expect(shuffleButton.exists()).toBe(true)
+    expect((shuffleButton.element as HTMLButtonElement).disabled).toBe(true)
+    await shuffleButton.trigger('click')
+    expect(store.getPlayQueue()).toEqual(songs)
+    expect(wrapper.findAll('.queue-item')).toHaveLength(3)
+    // The queue's manual sorting action remains available.
+    expect(wrapper.findAll('.drag-handle')).toHaveLength(3)
+    const modeButton = wrapper.find('button[aria-label="切换播放模式"]')
+    await modeButton.trigger('click')
+    expect(store.getPlayMode()).toBe('repeatOne')
+    await modeButton.trigger('click')
+    expect(store.getPlayMode()).toBe('shuffle')
+    expect(modeButton.attributes('title')).toBe('随机播放')
+    expect(store.getPlayQueue()).toEqual(songs)
+    await modeButton.trigger('click')
+    expect(store.getPlayMode()).toBe('sequential')
+    store.setShuffleBehavior('queue')
+    await nextTick()
+    expect((shuffleButton.element as HTMLButtonElement).disabled).toBe(false)
+    vi.spyOn(Math, 'random').mockReturnValue(0)
+    await shuffleButton.trigger('click')
+    expect(store.getPlayQueue()).toEqual([songs[0], songs[2], songs[1]])
+    wrapper.unmount()
+  })
   it('passes the retry setting and cancels work when online lyrics are disabled', async () => {
     const { store } = seedQueue()
     store.setLyricsRetryCount(7)

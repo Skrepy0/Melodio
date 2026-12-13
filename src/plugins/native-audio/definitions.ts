@@ -1,4 +1,5 @@
 import type { LyricCacheEntry, LyricCacheRecord } from '@/utils/lyricCache'
+import type { PlayMode } from '@/utils/interface'
 export interface SongItem {
   url: string
   title: string
@@ -52,6 +53,9 @@ export interface NativeAudioPlugin {
   setMetadata(metadata: SongItem & { duration?: number }): Promise<void>
   updatePlaybackState(options: { isPlaying: boolean }): Promise<void>
   setRepeatMode(options: { repeatOne: boolean }): Promise<void>
+  setPlayMode(options: { mode: PlayMode }): Promise<void>
+  next(): Promise<void>
+  previous(): Promise<void>
   setCurrentIndex(options: { index: number }): Promise<void>
   /** Native player snapshot used to reconcile state after a WebView reload. */
   getState(): Promise<PlaybackStateSnapshot>
