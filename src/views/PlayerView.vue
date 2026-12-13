@@ -746,10 +746,10 @@ const measureCollapse = () => {
   collapseDistance.value = Math.max(1, full - collapsed)
 }
 
-// ---- Header gesture (outside the queue) ----
+// ---- Header gesture (outside the queue list) ----
 // A vertical swipe on the artwork, the track info, the transport or the top
-// bar collapses or expands the header directly. The queue list only ever
-// scrolls from inside itself, so it is explicitly excluded here.
+// bar or queue title collapses or expands the header directly. The queue list
+// owns its scroll/reorder gestures; queue action buttons remain tap targets.
 let headerGestureId: number | null = null
 let headerGestureStartY = 0
 let headerGestureStartProgress = 0
@@ -767,7 +767,7 @@ const onHeaderPointerDown = (e: PointerEvent) => {
 
   const target = e.target as HTMLElement | null
   if (!target) return
-  if (target.closest('.queue-container, .progress-bar-container, .lyrics')) return
+  if (target.closest('.queue-list, .queue-actions, .progress-bar-container, .lyrics')) return
 
   cancelHeaderMotion()
   headerGestureId = e.pointerId
@@ -1572,6 +1572,7 @@ onUnmounted(() => {
   align-items: center;
   padding: var(--space-3) var(--space-4) var(--space-2);
   flex-shrink: 0;
+  touch-action: none;
 }
 
 .queue-title {

@@ -51,6 +51,61 @@ function seedQueue() {
 }
 
 describe('PlayerView', () => {
+  it.each([
+    ['.queue-header', 'touch'],
+    ['.queue-title', 'mouse'],
+  ])('drags the player from %s', async (selector, pointerType) => {
+    seedQueue()
+    const wrapper = mountComponent(PlayerView)
+    window.dispatchEvent(new Event('resize'))
+    const root = wrapper.element as HTMLElement
+    try {
+      await wrapper.find(selector).trigger('pointerdown', {
+        pointerId: 43,
+        pointerType,
+        button: 0,
+        clientY: 200,
+      })
+      const move = new Event('pointermove', { bubbles: true, cancelable: true })
+      Object.assign(move, { pointerId: 43, clientY: 150 })
+      document.dispatchEvent(move)
+      expect(move.defaultPrevented).toBe(true)
+      expect(Number(root.style.getPropertyValue('--p'))).toBeGreaterThan(0)
+      const down = new Event('pointermove', { bubbles: true, cancelable: true })
+      Object.assign(down, { pointerId: 43, clientY: 200 })
+      document.dispatchEvent(down)
+      expect(Number(root.style.getPropertyValue('--p'))).toBe(0)
+    } finally {
+      document.dispatchEvent(Object.assign(new Event('pointercancel'), { pointerId: 43 }))
+      wrapper.unmount()
+    }
+  })
+
+  it.each(['.queue-list', '.clear-queue-btn'])(
+    'does not start a player drag from %s',
+    async (selector) => {
+      seedQueue()
+      const wrapper = mountComponent(PlayerView)
+      window.dispatchEvent(new Event('resize'))
+      const root = wrapper.element as HTMLElement
+      try {
+        await wrapper.find(selector).trigger('pointerdown', {
+          pointerId: 44,
+          pointerType: 'touch',
+          clientY: 200,
+        })
+        const move = new Event('pointermove', { bubbles: true, cancelable: true })
+        Object.assign(move, { pointerId: 44, clientY: 150 })
+        document.dispatchEvent(move)
+        expect(move.defaultPrevented).toBe(false)
+        expect(Number(root.style.getPropertyValue('--p'))).toBe(0)
+      } finally {
+        document.dispatchEvent(Object.assign(new Event('pointercancel'), { pointerId: 44 }))
+        wrapper.unmount()
+      }
+    }
+  )
+
   it('still drags queue entries while shuffle playback is active', async () => {
     const { store, songs } = seedQueue()
     store.setShuffleBehavior('playback')
