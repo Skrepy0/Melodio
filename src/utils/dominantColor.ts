@@ -19,6 +19,7 @@ const SAMPLE_SIZE = 24
 const CACHE_LIMIT = 40
 
 const cache = new Map<string, Rgb | null>()
+const pending = new Map<string, Promise<Rgb | null>>()
 
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -27,8 +28,18 @@ function loadImage(src: string): Promise<HTMLImageElement> {
     // remote artwork is fetched through Capacitor's proxy and is fine.
     img.crossOrigin = 'anonymous'
     img.decoding = 'async'
-    img.onload = () => resolve(img)
-    img.onerror = () => reject(new Error('cover load failed'))
+    const release = () => {
+      img.onload = null
+      img.onerror = null
+    }
+    img.onload = () => {
+      release()
+      resolve(img)
+    }
+    img.onerror = () => {
+      release()
+      reject(new Error('cover load failed'))
+    }
     img.src = src
   })
 }
@@ -81,9 +92,27 @@ function toRgb(r: number, g: number, b: number): Rgb {
  *          usable pixels, or has already been sampled unsuccessfully.
  */
 export async function getDominantColor(src: string): Promise<Rgb | null> {
-  if (cache.has(src)) return cache.get(src) ?? null
-  if (cache.size > CACHE_LIMIT) cache.clear()
+  if (cache.has(src)) {
+    const color = cache.get(src) ?? null
+    cache.delete(src)
+    cache.set(src, color)
+    return color
+  }
+  const existing = pending.get(src)
+  if (existing) return existing
+  const lookup = sampleDominantColor(src)
+  pending.set(src, lookup)
+  try {
+    const color = await lookup
+    cache.set(src, color)
+    if (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value!)
+    return color
+  } finally {
+    pending.delete(src)
+  }
+}
 
+async function sampleDominantColor(src: string): Promise<Rgb | null> {
   try {
     const img = await loadImage(src)
     const canvas = document.createElement('canvas')
@@ -112,14 +141,11 @@ export async function getDominantColor(src: string): Promise<Rgb | null> {
       weight += w
     }
     if (weight === 0) {
-      cache.set(src, null)
       return null
     }
     const result = toRgb(r / weight, g / weight, b / weight)
-    cache.set(src, result)
     return result
   } catch {
-    cache.set(src, null)
     return null
   }
 }

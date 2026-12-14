@@ -90,6 +90,39 @@ describe('usePlaylistCover', () => {
     expect(api.coverSrc.value).toContain('live/a.jpg')
   })
 
+  it('does not scan the library when the first song already has artwork', async () => {
+    const lookup = vi.spyOn(useAppStore(), 'getAllSongs')
+    const { wrapper, api } = mountCover(
+      ref(
+        makePlaylist({
+          id: 1,
+          data: [makeSong({ albumArtUri: 'file:///existing.jpg' })],
+        })
+      )
+    )
+    try {
+      await nextTick()
+      expect(api.coverSrc.value).toContain('existing.jpg')
+      expect(lookup).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('picks up artwork added later to the live library', async () => {
+    const store = useAppStore()
+    const { wrapper, api } = mountCover(
+      ref(makePlaylist({ id: 1, data: [makeSong({ id: 'later', albumArtUri: '' })] }))
+    )
+    try {
+      await vi.waitFor(() => expect(api.coverSrc.value).toBe('https://cdn.example.com/web.jpg'))
+      store.setAllSongs([makeSong({ id: 'later', albumArtUri: 'file:///later.jpg' })])
+      await vi.waitFor(() => expect(api.coverSrc.value).toContain('later.jpg'))
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('falls back to a web lookup', async () => {
     const { api } = mountCover(
       ref(makePlaylist({ id: 1, data: [makeSong({ title: 'T', artist: 'A', albumArtUri: '' })] }))
@@ -128,5 +161,20 @@ describe('usePlaylistCover', () => {
 
     playlist.value.data = [makeSong({ albumArtUri: 'file:///new.jpg' })]
     await vi.waitFor(() => expect(api.coverSrc.value).toContain('new.jpg'))
+  })
+
+  it('keeps a pending cover request when unrelated playlist metadata changes', async () => {
+    mockedFetch.mockImplementation(() => new Promise<string | null>(() => {}))
+    const playlist = ref(makePlaylist({ id: 1, data: [makeSong({ albumArtUri: '' })] }))
+    const { wrapper } = mountCover(playlist)
+    try {
+      const signal = mockedFetch.mock.calls[0][2]!
+      playlist.value.name = 'Renamed'
+      await nextTick()
+      expect(signal.aborted).toBe(false)
+      expect(mockedFetch).toHaveBeenCalledTimes(1)
+    } finally {
+      wrapper.unmount()
+    }
   })
 })

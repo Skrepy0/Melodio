@@ -168,37 +168,24 @@ export const isPersistableCoverSource = (value: string | null | undefined): bool
 const COVER_FETCH_TIMEOUT_MS = 8000
 
 /**
- * Combine the caller's signal with a timeout. Prefers the native
- * `AbortSignal.any` / `AbortSignal.timeout` pair and falls back to a manual
- * controller for older WebViews.
+ * Keep the timeout active through body decoding, then release both resources.
+ * A disposable controller also works in older WebViews.
  */
-const withCoverTimeout = (signal?: AbortSignal): AbortSignal => {
-  const timeoutMs = COVER_FETCH_TIMEOUT_MS
-  if (
-    typeof AbortSignal !== 'undefined' &&
-    typeof AbortSignal.any === 'function' &&
-    typeof AbortSignal.timeout === 'function'
-  ) {
-    const timeout = AbortSignal.timeout(timeoutMs)
-    return signal ? AbortSignal.any([signal, timeout]) : timeout
-  }
-
+const withCoverTimeout = async <T>(
+  signal: AbortSignal | undefined,
+  request: (signal: AbortSignal) => Promise<T>
+): Promise<T> => {
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
-  controller.signal.addEventListener('abort', () => clearTimeout(timer), { once: true })
-  if (signal) {
-    if (signal.aborted) controller.abort()
-    else
-      signal.addEventListener(
-        'abort',
-        () => {
-          clearTimeout(timer)
-          controller.abort()
-        },
-        { once: true }
-      )
+  const abort = () => controller.abort()
+  const timer = setTimeout(abort, COVER_FETCH_TIMEOUT_MS)
+  if (signal?.aborted) controller.abort()
+  else signal?.addEventListener('abort', abort, { once: true })
+  try {
+    return await request(controller.signal)
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', abort)
   }
-  return controller.signal
 }
 
 export const isInList = (id: string, queue: Song[]) => queue.some((song) => song.id === id)
@@ -248,6 +235,7 @@ export async function fetchCoverFromWeb(
   artist: string,
   signal?: AbortSignal
 ): Promise<string | null> {
+  if (signal?.aborted) return null
   // A resolved URL, or a still-valid negative entry, short-circuits the
   // provider chain — the latter is what keeps offline starts from spending
   // three timeouts per song.
@@ -273,8 +261,10 @@ export async function fetchCoverFromWeb(
     const itunesUrl = `https://itunes.apple.com/search?term=${encodeURIComponent(
       `${title} ${artist}`
     )}&media=music&limit=1`
-    const r = await fetch(itunesUrl, { signal: withCoverTimeout(signal) })
-    const d = await r.json()
+    const d = await withCoverTimeout(signal, async (requestSignal) => {
+      const r = await fetch(itunesUrl, { signal: requestSignal })
+      return r.json()
+    })
     reachable = true
     if (d.resultCount > 0) {
       const art = d.results[0].artworkUrl100?.replace('100x100bb', '600x600bb')
@@ -284,11 +274,14 @@ export async function fetchCoverFromWeb(
     /* ignore */
   }
 
+  if (signal?.aborted) return null
   try {
     const query = encodeURIComponent(`track:"${title}" artist:"${artist}"`)
     const deezerUrl = `https://api.deezer.com/search?q=${query}&limit=1`
-    const r = await fetch(deezerUrl, { signal: withCoverTimeout(signal) })
-    const d = await r.json()
+    const d = await withCoverTimeout(signal, async (requestSignal) => {
+      const r = await fetch(deezerUrl, { signal: requestSignal })
+      return r.json()
+    })
     reachable = true
     if (d.data?.length > 0) {
       const cover = d.data[0].album?.cover_big || d.data[0].album?.cover_xl
@@ -298,24 +291,27 @@ export async function fetchCoverFromWeb(
     /* ignore */
   }
 
+  if (signal?.aborted) return null
   try {
     const mbQuery = encodeURIComponent(`recording:"${title}" AND artist:"${artist}"`)
     const mbUrl = `https://musicbrainz.org/ws/2/recording/?query=${mbQuery}&fmt=json&limit=1`
-    const r = await fetch(mbUrl, {
-      headers: { 'User-Agent': USER_AGENT },
-      signal: withCoverTimeout(signal),
+    const d = await withCoverTimeout(signal, async (requestSignal) => {
+      const r = await fetch(mbUrl, {
+        headers: { 'User-Agent': USER_AGENT },
+        signal: requestSignal,
+      })
+      return r.json()
     })
-    const d = await r.json()
     reachable = true
     const recordings = d.recordings
     if (recordings?.length > 0) {
       const mbid = recordings[0].releases?.[0]?.['release-group']?.id
       if (mbid) {
         const coverUrl = `https://coverartarchive.org/release-group/${mbid}/front-250`
-        const imgCheck = await fetch(coverUrl, {
-          method: 'HEAD',
-          signal: withCoverTimeout(signal),
-        })
+        if (signal?.aborted) return null
+        const imgCheck = await withCoverTimeout(signal, (requestSignal) =>
+          fetch(coverUrl, { method: 'HEAD', signal: requestSignal })
+        )
         if (imgCheck.ok) return store(coverUrl)
       }
     }

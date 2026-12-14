@@ -33,6 +33,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
@@ -352,6 +353,53 @@ describe('fetchCoverFromWeb', () => {
     const controller = new AbortController()
     await fetchCoverFromWeb('Signal Song', 'Signal Artist', controller.signal)
     expect(fetchMock.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal)
+  })
+
+  it('releases the timeout and caller listener after the cover body is read', async () => {
+    vi.useFakeTimers()
+    const controller = new AbortController()
+    const remove = vi.spyOn(controller.signal, 'removeEventListener')
+    let requestSignal: AbortSignal | undefined
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url, options) => {
+        requestSignal = options.signal
+        return jsonResponse({
+          resultCount: 1,
+          results: [{ artworkUrl100: 'https://a/100x100bb.jpg' }],
+        })
+      })
+    )
+    await fetchCoverFromWeb('Cleanup', 'Artist', controller.signal)
+    flushCoverCache()
+    // jsdom dispatches localStorage events through zero-delay timers.
+    vi.advanceTimersByTime(0)
+    expect(vi.getTimerCount()).toBe(0)
+    expect(remove).toHaveBeenCalledWith('abort', expect.any(Function))
+    controller.abort()
+    expect(requestSignal?.aborted).toBe(false)
+  })
+
+  it('stops the provider chain when the caller cancels a request', async () => {
+    const controller = new AbortController()
+    const fetchMock = vi.fn(async () => {
+      controller.abort()
+      throw new DOMException('Aborted', 'AbortError')
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(fetchCoverFromWeb('Cancelled', 'Artist', controller.signal)).resolves.toBeNull()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not start requests for an already cancelled lookup', async () => {
+    const controller = new AbortController()
+    controller.abort()
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(
+      fetchCoverFromWeb('Already cancelled', 'Artist', controller.signal)
+    ).resolves.toBeNull()
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('skips the providers entirely when a negative entry is cached', async () => {

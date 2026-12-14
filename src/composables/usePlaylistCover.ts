@@ -1,5 +1,5 @@
-import { onUnmounted, ref, watch, type Ref } from 'vue'
-import type { Playlist } from '@/utils/interface'
+import { computed, onUnmounted, ref, watch, type Ref } from 'vue'
+import type { Playlist, Song } from '@/utils/interface'
 import { DEFAULT_COVER, fetchCoverFromWeb, getCoverSrc, isSafeCoverSource } from '@/utils/functions'
 import { useAppStore } from '@/stores/app'
 
@@ -15,63 +15,69 @@ export function usePlaylistCover(playlist: Ref<Playlist | null | undefined>, ena
   const coverSrc = ref('')
   let abortController: AbortController | null = null
 
-  const resolve = async () => {
-    abortController?.abort()
-    abortController = null
-
+  // Track only artwork inputs. Renaming a playlist or editing unrelated song
+  // metadata must not cancel and restart an in-flight provider request.
+  const request = computed(() => {
     const list = playlist.value
     if (!list) {
-      coverSrc.value = ''
-      return
+      return { src: '' }
     }
 
     // The heart/liked list has its own icon and never shows artwork.
     if (list.id === 0) {
-      coverSrc.value = ''
-      return
+      return { src: '' }
     }
 
     if (list.coverUrl && list.coverUrl.trim() !== '') {
       // Persisted values may predate the scheme whitelist (or have been
       // tampered with) — never request a disallowed reference.
-      coverSrc.value = isSafeCoverSource(list.coverUrl) ? getCoverSrc(list.coverUrl) : DEFAULT_COVER
-      return
+      return { src: isSafeCoverSource(list.coverUrl) ? getCoverSrc(list.coverUrl) : DEFAULT_COVER }
     }
 
     const songs = list.data ?? []
     // Playlists hold snapshots of songs, so metadata can be stale; consult the
     // live library entry too before falling back to a web lookup.
-    const library = new Map(appStore.getAllSongs().map((song) => [song.id, song]))
+    let library: Map<string, Song> | undefined
+    const artworkFor = (song: Song) => {
+      if (song.albumArtUri) return song.albumArtUri.trim()
+      library ??= new Map(appStore.getAllSongs().map((entry) => [entry.id, entry]))
+      return (library.get(song.id)?.albumArtUri || '').trim()
+    }
     const withArt = songs.find((song) => {
-      const uri = (song.albumArtUri || library.get(song.id)?.albumArtUri || '').trim()
+      const uri = artworkFor(song)
       return uri !== '' && isSafeCoverSource(uri)
     })
     if (withArt) {
-      const uri = (withArt.albumArtUri || library.get(withArt.id)?.albumArtUri || '').trim()
-      coverSrc.value = getCoverSrc(uri)
-      return
+      const uri = artworkFor(withArt)
+      return { src: getCoverSrc(uri) }
     }
 
     if (!enabled || !appStore.getCanFetchCoverFromWeb() || songs.length === 0) {
-      coverSrc.value = DEFAULT_COVER
-      return
+      return { src: DEFAULT_COVER }
     }
 
+    return { title: songs[0].title, artist: songs[0].artist || '' }
+  })
+
+  const resolve = async () => {
+    abortController?.abort()
+    abortController = null
+    const input = request.value
+    if (input.src !== undefined) {
+      coverSrc.value = input.src
+      return
+    }
     abortController = new AbortController()
     const controller = abortController
     try {
-      const webCover = await fetchCoverFromWeb(
-        songs[0].title,
-        songs[0].artist || '',
-        controller.signal
-      )
+      const webCover = await fetchCoverFromWeb(input.title!, input.artist!, controller.signal)
       if (!controller.signal.aborted) coverSrc.value = webCover || DEFAULT_COVER
     } catch {
       if (!controller.signal.aborted) coverSrc.value = DEFAULT_COVER
     }
   }
 
-  watch(playlist, resolve, { immediate: true, deep: true })
+  watch(request, resolve, { immediate: true })
 
   onUnmounted(() => {
     abortController?.abort()
