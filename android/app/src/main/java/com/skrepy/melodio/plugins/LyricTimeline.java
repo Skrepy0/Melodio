@@ -43,13 +43,24 @@ final class LyricTimeline {
         return new LyricTimeline(lines);
     }
 
-    String textAt(long positionMs) {
+    private int firstAfter(long positionMs) {
         int left = 0, right = lines.size();
         while (left < right) {
             int middle = (left + right) >>> 1;
             if (lines.get(middle).timeMs <= positionMs) left = middle + 1;
             else right = middle;
         }
+        return left;
+    }
+
+    long nextDelayMs(long positionMs, float speed) {
+        int next = firstAfter(positionMs);
+        if (next == lines.size()) return -1;
+        return Math.max(1L, (long) Math.ceil((lines.get(next).timeMs - positionMs) / (double) speed));
+    }
+
+    String textAt(long positionMs) {
+        int left = firstAfter(positionMs);
         if (left == 0) return "";
         int index = left - 1;
         long time = lines.get(index).timeMs;

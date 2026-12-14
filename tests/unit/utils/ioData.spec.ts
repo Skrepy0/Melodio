@@ -147,6 +147,21 @@ describe('importLocalStorage', () => {
     expect(localStorage.getItem('allSongs')).toBe('[]')
   })
 
+  it('skips duplicate queue writes but persists in-place changes', () => {
+    const player = usePlayerStore()
+    const writes = vi.spyOn(Storage.prototype, 'setItem')
+    try {
+      player.setPlayQueue(makeSongs(2, 'queue'))
+      player.persistPlaybackSnapshot()
+      expect(writes.mock.calls.filter(([key]) => key === 'playQueue')).toHaveLength(1)
+      player.playQueue.reverse()
+      player.persistPlaybackSnapshot()
+      expect(JSON.parse(localStorage.getItem('playQueue')!)).toEqual(player.playQueue)
+    } finally {
+      writes.mockRestore()
+    }
+  })
+
   it('keeps imported snapshots intact through background events and reload', async () => {
     vi.useFakeTimers()
     const player = usePlayerStore()

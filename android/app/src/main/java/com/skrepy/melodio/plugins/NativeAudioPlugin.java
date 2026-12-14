@@ -125,7 +125,10 @@ public class NativeAudioPlugin extends Plugin {
     private String lyricsEndpoint = "https://api.qijieya.cn/meting/";
     private String currentLyric = "";
     private MediaMetadataCompat baseMetadata;
-    private Runnable lyricsRunnable;
+    private boolean background;
+    private final Runnable lyricsRunnable = () -> {
+        if (prepared && isPlaying && lyricsEnabled) updateCurrentLyric(currentPositionMs());
+    };
     private String title = "";
     private String artist = "";
     private String album = "";
@@ -263,7 +266,20 @@ public class NativeAudioPlugin extends Plugin {
         mediaPlayer.setWakeMode(getContext(), android.os.PowerManager.PARTIAL_WAKE_LOCK);
         mediaPlayer.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build());
 
-        mediaPlayer.setOnSeekCompleteListener(mp -> updateCurrentLyric(currentPositionMs()));
+        mediaPlayer.setOnSeekCompleteListener(mp -> {
+            if (!prepared || mp != mediaPlayer) return;
+            long pos = currentPositionMs();
+            updateCurrentLyric(pos);
+            updateState(isPlaying, pos);
+        });
+        mediaPlayer.setOnInfoListener((mp, what, extra) -> {
+            if (prepared && mp == mediaPlayer && what == MediaPlayer.MEDIA_INFO_BUFFERING_END) {
+                long pos = currentPositionMs();
+                updateState(isPlaying, pos);
+                updateCurrentLyric(pos);
+            }
+            return false;
+        });
         mediaPlayer.setOnCompletionListener(mp -> {
             if (repeatOne) {
                 mediaPlayer.seekTo(0);
@@ -993,10 +1009,12 @@ public class NativeAudioPlugin extends Plugin {
             }
         }
         isPlaying = false;
-        updateState(false);
+        long pausedPosition = currentPositionMs();
+        updateState(false, pausedPosition);
         stopProgress();
+        if (background) sendProgress(pausedPosition);
         notifyPlayState(false);
-        persistPlaybackState();
+        persistPlaybackState(pausedPosition);
         showNotification(false);
     }
 
@@ -1105,10 +1123,11 @@ public class NativeAudioPlugin extends Plugin {
     }
 
     private void updateState(boolean playing) {
+        updateState(playing, currentPositionMs());
+    }
+
+    private void updateState(boolean playing, long pos) {
         if (stateBuilder == null) stateBuilder = new PlaybackStateCompat.Builder();
-        // Read the position defensively: MediaPlayer throws when queried after
-        // an error or reset, and a lock screen must never crash the app.
-        long pos = currentPositionMs();
         // The speed matters: lock screens and car head units extrapolate the
         // progress bar from position + speed, so a hardcoded 1.0 drifts.
         stateBuilder.setState(
@@ -1205,6 +1224,7 @@ public class NativeAudioPlugin extends Plugin {
         if (song == null) lyricsRepository.cancelAll();
         else lyricsRepository.cancelExcept(song.lyricQuery());
         lyricTimeline = LyricTimeline.EMPTY;
+        if (progressHandler != null) progressHandler.removeCallbacks(lyricsRunnable);
         currentLyric = "";
         if (baseMetadata != null) publishLyricsMetadata();
     }
@@ -1221,6 +1241,13 @@ public class NativeAudioPlugin extends Plugin {
     }
 
     private void updateCurrentLyric(long positionMs) {
+        if (progressHandler != null) {
+            progressHandler.removeCallbacks(lyricsRunnable);
+            if (prepared && isPlaying && lyricsEnabled) {
+                long delay = lyricTimeline.nextDelayMs(positionMs, playbackSpeed);
+                if (delay > 0) progressHandler.postDelayed(lyricsRunnable, Math.max(20L, delay));
+            }
+        }
         String next = lyricsEnabled ? lyricTimeline.textAt(positionMs) : "";
         if (Objects.equals(next, currentLyric)) return;
         currentLyric = next;
@@ -1476,14 +1503,22 @@ public class NativeAudioPlugin extends Plugin {
         }
     }
 
+    private final android.util.SparseArray<NotificationCompat.Action> transportActions =
+        new android.util.SparseArray<>();
+
     private NotificationCompat.Action transportAction(int icon, String label, String action) {
+        // Play and pause share the toggle intent but have distinct icons.
+        NotificationCompat.Action cached = transportActions.get(icon);
+        if (cached != null && label.contentEquals(cached.getTitle())) return cached;
         Intent intent = new Intent(getContext(), TransportReceiver.class).setAction(action);
         PendingIntent pi = PendingIntent.getBroadcast(
                 getContext(),
                 action.hashCode(),
                 intent,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        return new NotificationCompat.Action(icon, label, pi);
+        NotificationCompat.Action result = new NotificationCompat.Action(icon, label, pi);
+        transportActions.put(icon, result);
+        return result;
     }
 
     private void cancelNotification() {
@@ -1620,9 +1655,12 @@ public class NativeAudioPlugin extends Plugin {
      * Best-effort snapshot so playback can be resumed even if JS storage is lost.
      */
     private void persistPlaybackState() {
+        persistPlaybackState(currentPositionMs());
+    }
+
+    private void persistPlaybackState(long positionMs) {
         if (currentIndex < 0) return;
         try {
-            long positionMs = currentPositionMs();
             playbackPrefs().edit()
                     .putInt(KEY_LAST_INDEX, currentIndex)
                     .putLong(KEY_LAST_POSITION_MS, positionMs)
@@ -1675,38 +1713,43 @@ public class NativeAudioPlugin extends Plugin {
         Log.e(TAG, "error event sent: what=" + w + " extra=" + e);
     }
 
+    private void sendProgress(long positionMs) {
+        if (isWebViewDestroyed()) return;
+        JSObject event = new JSObject();
+        event.put("position", positionMs / 1000.0);
+        notifyListeners("timeupdate", event);
+    }
+
     private void startProgress() {
         if (progressHandler == null) progressHandler = new Handler(Looper.getMainLooper());
         stopProgress();
         progressRunnable = new Runnable() {
-            int ticks = 0;
+            long nextSnapshot;
+            long nextCalibration = android.os.SystemClock.uptimeMillis() + 10000;
 
             @Override
             public void run() {
                 if (prepared && isPlaying) {
                     long pos = currentPositionMs();
-                    if (!isWebViewDestroyed()) {
-                        JSObject o = new JSObject();
-                        o.put("position", pos / 1000.0);
-                        notifyListeners("timeupdate", o);
-                    }
+                    if (!background) sendProgress(pos);
                     // Fallback snapshot roughly every 5s so a process kill
                     // still resumes close to where playback stopped.
-                    if (++ticks % 5 == 0) persistPlaybackState();
-                    updateState(true);
-                    progressHandler.postDelayed(this, 1000);
+                    long now = android.os.SystemClock.uptimeMillis();
+                    if (now >= nextSnapshot) {
+                        persistPlaybackState(pos);
+                        nextSnapshot = now + 5000;
+                    }
+                    if (now >= nextCalibration) {
+                        updateState(true, pos);
+                        nextCalibration = now + 10000;
+                    }
+                    progressHandler.postDelayed(this, background
+                        ? Math.min(nextSnapshot, nextCalibration) - now : 1000);
                 }
             }
         };
         progressHandler.post(progressRunnable);
-        lyricsRunnable = new Runnable() {
-            @Override public void run() {
-                if (!prepared || !isPlaying) return;
-                if (lyricsEnabled) updateCurrentLyric(currentPositionMs());
-                progressHandler.postDelayed(this, 200);
-            }
-        };
-        progressHandler.post(lyricsRunnable);
+        if (lyricsEnabled && !lyricTimeline.lines.isEmpty()) progressHandler.post(lyricsRunnable);
         Log.d(TAG, "Progress updates started");
     }
 
@@ -1715,7 +1758,23 @@ public class NativeAudioPlugin extends Plugin {
             progressHandler.removeCallbacksAndMessages(null);
         }
         progressRunnable = null;
-        lyricsRunnable = null;
+    }
+
+    @Override
+    protected void handleOnStop() {
+        background = true;
+    }
+
+    @Override
+    protected void handleOnResume() {
+        if (!background) return;
+        background = false;
+        if (progressHandler != null && progressRunnable != null && prepared && isPlaying) {
+            progressHandler.removeCallbacks(progressRunnable);
+            progressHandler.post(progressRunnable);
+        } else if (prepared) {
+            sendProgress(currentPositionMs());
+        }
     }
 
     private void createChannel() {
@@ -1864,7 +1923,11 @@ public class NativeAudioPlugin extends Plugin {
         this.playbackSpeed = rate;
         applyPlaybackRate(shouldResume);
         // Publish the new speed so lock screens extrapolate progress correctly.
-        if (prepared) updateState(isPlaying);
+        if (prepared) {
+            long pos = currentPositionMs();
+            updateState(isPlaying, pos);
+            updateCurrentLyric(pos);
+        }
         call.resolve();
     }
 

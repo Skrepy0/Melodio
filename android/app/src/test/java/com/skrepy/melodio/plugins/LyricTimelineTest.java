@@ -4,6 +4,14 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class LyricTimelineTest {
+    @Test public void schedulesOnlyFutureTimestampsAtPlaybackSpeed() {
+        LyricTimeline timeline = LyricTimeline.parse("[00:01]A\n[00:01]B\n[00:04]C");
+        assertEquals(500, timeline.nextDelayMs(0, 2f));
+        assertEquals(6000, timeline.nextDelayMs(1000, .5f));
+        assertEquals(-1, timeline.nextDelayMs(4000, 1f));
+        assertEquals(-1, LyricTimeline.EMPTY.nextDelayMs(0, 1f));
+    }
+
     @Test public void followsNativePositionIncludingBackwardSeeks() {
         LyricTimeline timeline = LyricTimeline.parse("[00:01.250]First\n[00:05]Second\n[00:08]");
         assertEquals("", timeline.textAt(1249));

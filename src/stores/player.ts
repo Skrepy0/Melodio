@@ -312,9 +312,13 @@ export const usePlayerStore = defineStore('player', () => {
 
   const currentPlayListIndex = ref(0)
 
+  function saveIfChanged(key: string, value: string) {
+    if (localStorage.getItem(key) !== value) localStorage.setItem(key, value)
+  }
+
   function savePlayData() {
     if (persistenceSuspended) return
-    localStorage.setItem(
+    saveIfChanged(
       'playData',
       JSON.stringify({
         currentIndex: playData.value.currentIndex,
@@ -324,9 +328,11 @@ export const usePlayerStore = defineStore('player', () => {
     )
   }
 
+  const serializedQueue = computed(() => JSON.stringify(playQueue.value))
+
   function savePlayQueue() {
     if (persistenceSuspended) return
-    localStorage.setItem('playQueue', JSON.stringify(playQueue.value))
+    saveIfChanged('playQueue', serializedQueue.value)
   }
 
   function saveLikeList() {
