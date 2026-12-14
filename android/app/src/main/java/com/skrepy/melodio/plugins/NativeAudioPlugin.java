@@ -141,23 +141,11 @@ public class NativeAudioPlugin extends Plugin {
     private CoverBitmapCache coverCache;
     private Bitmap currentAlbumArt;
     private boolean playQueueRepeat = true;
-    //焦点管理
-    private boolean audioFocusEnabled = true;
+    private final AudioFocusState focusState = new AudioFocusState();
     private AudioManager audioManager;
     private AudioManager.OnAudioFocusChangeListener focusChangeListener;
-    private boolean audioFocusGranted = false;
-    /**
-     * True while playback is paused only because another app took audio focus.
-     */
-    private boolean pausedForFocusLoss = false;
-    /**
-     * True while the volume is lowered for a transient duck request.
-     */
-    private boolean ducked = false;
-    /**
-     * True when play was requested but the focus request was refused.
-     */
-    private boolean pendingFocusPlayback = false;
+    private AudioFocusRequest focusRequest;
+    private int focusRequestGeneration;
 
     @PluginMethod
     public void getEmbeddedCover(PluginCall call) {
@@ -279,9 +267,7 @@ public class NativeAudioPlugin extends Plugin {
         mediaPlayer.setOnCompletionListener(mp -> {
             if (repeatOne) {
                 mediaPlayer.seekTo(0);
-                mediaPlayer.start();
-                updateState(true);
-                startProgress();
+                startPlaybackIfAllowed();
             } else if (shufflePlayback || currentIndex + 1 < playlist.size()) {
                 // Sequential mode: advance while there is a next track.
                 nextInternal();
@@ -289,14 +275,7 @@ public class NativeAudioPlugin extends Plugin {
                 if (!playQueueRepeat) {
                     // End of the queue in sequential mode: stop instead of wrapping.
                     Log.d(TAG, "Playlist finished (sequential mode)");
-                    isPlaying = false;
-                    updateState(false);
-                    stopProgress();
-                    notifyPlayState(false);
-                    persistPlaybackState();
-                    // Nothing is playing any more, so the notification becomes a
-                    // plain paused card rather than an ongoing playback control.
-                    showNotification(false);
+                    pauseInternal();
                 } else {
                     nextInternal();
                 }
@@ -312,99 +291,85 @@ public class NativeAudioPlugin extends Plugin {
         });
 
         audioManager = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
-        focusChangeListener = focusChange -> {
-            Log.d(TAG, "AudioFocus changed: " + focusChange);
-            switch (focusChange) {
-                case AudioManager.AUDIOFOCUS_LOSS:
-                    // 永久失去焦点（例如其他应用开始播放），暂停
-                    pausedForFocusLoss = false;
-                    unduck();
-                    pauseInternal();
-                    break;
-                case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT:
-                    // Another app took focus briefly (a call, a video). Pause and
-                    // remember that the pause was not the user's choice, so
-                    // AUDIOFOCUS_GAIN can resume it.
-                    unduck();
-                    if (isPlaying) {
-                        pausedForFocusLoss = true;
-                        pauseInternal();
-                    }
-                    break;
-                case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK:
-                    // Stay playing, just quieter, while the other source talks.
-                    duck();
-                    break;
-                case AudioManager.AUDIOFOCUS_GAIN:
-                    // Focus is ours again (this callback is the grant itself).
-                    audioFocusGranted = true;
-                    unduck();
-                    if (pausedForFocusLoss) {
-                        pausedForFocusLoss = false;
-                        playInternal();
-                    } else if (pendingFocusPlayback) {
-                        // The earlier play request was refused; the system has
-                        // now granted focus, so honour it.
-                        pendingFocusPlayback = false;
-                        playInternal();
-                    }
-                    break;
-            }
-        };
     }
 
-    private void duck() {
-        if (!prepared || !isPlaying || ducked) return;
-        try {
-            mediaPlayer.setVolume(0.2f, 0.2f);
-            ducked = true;
-        } catch (IllegalStateException e) {
-            Log.w(TAG, "duck failed", e);
-        }
+    private void onPlaybackThread(Runnable action) {
+        if (Looper.myLooper() == Looper.getMainLooper()) action.run();
+        else new Handler(Looper.getMainLooper()).post(action);
     }
 
-    private void unduck() {
-        if (!ducked) return;
-        try {
-            if (prepared) mediaPlayer.setVolume(1.0f, 1.0f);
-        } catch (IllegalStateException e) {
-            Log.w(TAG, "unduck failed", e);
+    private void handleAudioFocusChange(int focusChange) {
+        Log.d(TAG, "AudioFocus changed: " + focusChange);
+        switch (focusChange) {
+            case AudioManager.AUDIOFOCUS_LOSS:
+                focusState.loseFocus(false);
+                pausePlayback();
+                abandonAudioFocus();
+                break;
+            case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT:
+            case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK:
+                // The setting promises a pause, including notification/navigation
+                // duck requests. Keep registration for a later focus gain.
+                focusState.loseFocus(true);
+                pausePlayback();
+                break;
+            case AudioManager.AUDIOFOCUS_GAIN:
+                focusState.gainFocus();
+                if (focusState.canStart()) startPlaybackIfAllowed();
+                break;
         }
-        ducked = false;
     }
 
     private void requestAudioFocus() {
-        if (!audioFocusEnabled) {
-            audioFocusGranted = true;
+        if (!focusState.isEnabled()) return;
+        if (audioManager == null) {
+            focusState.onRequestResult(false, false);
             return;
         }
-        if (audioManager == null) return;
+        if (focusChangeListener == null) {
+            final int generation = ++focusRequestGeneration;
+            focusChangeListener = focusChange -> onPlaybackThread(() -> {
+                if (generation != focusRequestGeneration || !focusState.isEnabled()) return;
+                handleAudioFocusChange(focusChange);
+            });
+        }
         int result;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            AudioAttributes audioAttributes = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build();
-            AudioFocusRequest focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                    .setAudioAttributes(audioAttributes)
-                    .setOnAudioFocusChangeListener(focusChangeListener)
-                    // A call in progress may delay the grant instead of
-                    // refusing it. Accepting the delay means the system sends
-                    // AUDIOFOCUS_GAIN when the call ends, which is exactly the
-                    // callback playInternal's retry waits for.
-                    .setAcceptsDelayedFocusGain(true)
-                    .build();
+            if (focusRequest == null) {
+                AudioAttributes attributes = new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build();
+                focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                        .setAudioAttributes(attributes)
+                        .setOnAudioFocusChangeListener(focusChangeListener, new Handler(Looper.getMainLooper()))
+                        .setWillPauseWhenDucked(true)
+                        .setAcceptsDelayedFocusGain(true)
+                        .build();
+            }
             result = audioManager.requestAudioFocus(focusRequest);
         } else {
             result = audioManager.requestAudioFocus(focusChangeListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
         }
-        // GRANTED only. DELAYED is not permission to start: the grant arrives
-        // later through focusChangeListener.
-        audioFocusGranted = (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED);
-        Log.d(TAG, "AudioFocus requested: granted=" + audioFocusGranted + " result=" + result);
+        focusState.onRequestResult(result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED,
+                result == AudioManager.AUDIOFOCUS_REQUEST_DELAYED);
+        Log.d(TAG, "AudioFocus request result=" + result);
+        if (result == AudioManager.AUDIOFOCUS_REQUEST_FAILED) abandonAudioFocus();
     }
 
     private void abandonAudioFocus() {
-        if (!audioFocusEnabled || audioManager == null || focusChangeListener == null) return;
-        audioManager.abandonAudioFocus(focusChangeListener);
-        audioFocusGranted = false;
+        // Invalidate callbacks already queued by the old registration, including
+        // those arriving after the setting is toggled off and on again.
+        focusRequestGeneration++;
+        if (audioManager != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && focusRequest != null) {
+                audioManager.abandonAudioFocusRequest(focusRequest);
+            } else if (focusChangeListener != null) {
+                audioManager.abandonAudioFocus(focusChangeListener);
+            }
+        }
+        focusRequest = null;
+        focusChangeListener = null;
+        focusState.abandon();
     }
 
     @PluginMethod
@@ -432,12 +397,20 @@ public class NativeAudioPlugin extends Plugin {
 
     @PluginMethod
     public void next(PluginCall call) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            onPlaybackThread(() -> next(call));
+            return;
+        }
         nextInternal();
         call.resolve();
     }
 
     @PluginMethod
     public void previous(PluginCall call) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            onPlaybackThread(() -> previous(call));
+            return;
+        }
         prevInternal();
         call.resolve();
     }
@@ -490,6 +463,10 @@ public class NativeAudioPlugin extends Plugin {
 
     @PluginMethod
     public void setCurrentIndex(PluginCall call) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            onPlaybackThread(() -> setCurrentIndex(call));
+            return;
+        }
         Integer indexObj = call.getInt("index");
         int index = (indexObj != null) ? indexObj : -1;
         if (index >= 0 && index < playlist.size()) {
@@ -514,6 +491,10 @@ public class NativeAudioPlugin extends Plugin {
 
     @PluginMethod
     public void setPlaylist(PluginCall call) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            onPlaybackThread(() -> setPlaylist(call));
+            return;
+        }
         JSArray arr = call.getArray("songs");
         if (arr == null) {
             Log.e(TAG, "setPlaylist: songs array is null");
@@ -564,7 +545,7 @@ public class NativeAudioPlugin extends Plugin {
             baseMetadata = null;
             metadataGeneration.next();
             rejectPendingCall("playlist cleared");
-            if (prepared && mediaPlayer != null) {
+            if (mediaPlayer != null) {
                 try {
                     if (mediaPlayer.isPlaying()) mediaPlayer.pause();
                     mediaPlayer.reset();
@@ -574,8 +555,8 @@ public class NativeAudioPlugin extends Plugin {
                 prepared = false;
             }
             isPlaying = false;
-            pausedForFocusLoss = false;
-            pendingFocusPlayback = false;
+            focusState.pause();
+            abandonAudioFocus();
             updateState(false);
             stopProgress();
             cancelNotification();
@@ -754,6 +735,10 @@ public class NativeAudioPlugin extends Plugin {
 
     @PluginMethod
     public void playIndex(PluginCall call) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            onPlaybackThread(() -> playIndex(call));
+            return;
+        }
         Integer indexObj = call.getInt("index");
         int index = (indexObj != null) ? indexObj : 0;
         playQueueRepeat = Boolean.TRUE.equals(call.getBoolean("playQueueRepeat", true));
@@ -776,11 +761,24 @@ public class NativeAudioPlugin extends Plugin {
     }
 
     private void loadAndPlay(int index, boolean autoPlay) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            onPlaybackThread(() -> loadAndPlay(index, autoPlay));
+            return;
+        }
+        if (mediaPlayer == null) {
+            rejectPendingCall("Player destroyed");
+            return;
+        }
         if (index < 0 || index >= playlist.size()) {
             rejectPendingCall("invalid index");
             return;
         }
 
+        if (autoPlay) focusState.requestPlay();
+        else {
+            focusState.pause();
+            abandonAudioFocus();
+        }
         loading = true;
         SongItem song = playlist.get(index);
         resetLyrics(song);
@@ -853,18 +851,9 @@ public class NativeAudioPlugin extends Plugin {
                         updateMetadata(song);
                         requestCurrentLyrics(song);
 
-                        if (autoPlay) {
-                            mp.start();
-                            applyPlaybackRate(true);
-                            unduck();
-                            isPlaying = true;
-                            pausedForFocusLoss = false;
-                            updateState(true);
-                            startProgress();
-                        } else {
-                            isPlaying = false;
-                            updateState(false);
-                        }
+                        // Focus or the user's intent may have changed while the
+                        // URL was resolving / MediaPlayer was preparing.
+                        startPlaybackIfAllowed();
 
                         // `updateMetadata` above may already have posted the
                         // notification (when the cover is a local file it
@@ -915,6 +904,10 @@ public class NativeAudioPlugin extends Plugin {
 
     @PluginMethod
     public void play(PluginCall call) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            onPlaybackThread(() -> play(call));
+            return;
+        }
         Log.d(TAG, "play() called, prepared=" + prepared);
         if (mediaPlayer == null || !prepared) {
             call.reject("Player not ready");
@@ -925,29 +918,31 @@ public class NativeAudioPlugin extends Plugin {
     }
 
     private void playInternal() {
-        if (!prepared) {
-            Log.w(TAG, "playInternal: not prepared, ignoring");
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            onPlaybackThread(this::playInternal);
             return;
         }
-        if (!audioFocusGranted) {
-            requestAudioFocus();
-            if (!audioFocusGranted) {
-                // The system refused or delayed focus. Tell the web layer rather
-                // than silently dropping the request, and retry once the
-                // AUDIOFOCUS_GAIN callback arrives.
-                Log.w(TAG, "playInternal: audio focus not granted, deferring playback");
-                pendingFocusPlayback = true;
-                notifyFocusDenied();
-                return;
-            }
+        focusState.requestPlay();
+        startPlaybackIfAllowed();
+    }
+
+    private void startPlaybackIfAllowed() {
+        if (mediaPlayer == null) return;
+        boolean requestedFocus = focusState.needsFocusRequest();
+        if (requestedFocus) requestAudioFocus();
+        if (!focusState.canStart()) {
+            pausePlayback();
+            if (requestedFocus) notifyFocusDenied();
+            return;
+        }
+        if (!prepared) {
+            Log.d(TAG, "Playback intent retained until preparation completes");
+            return;
         }
         if (!mediaPlayer.isPlaying()) {
             mediaPlayer.start();
             applyPlaybackRate(true);
-            unduck();
             isPlaying = true;
-            pausedForFocusLoss = false;
-            pendingFocusPlayback = false;
             updateState(true);
             startProgress();
             if (lyricsEnabled && lyricTimeline.lines.isEmpty() && currentIndex >= 0 && currentIndex < playlist.size()) requestCurrentLyrics(playlist.get(currentIndex));
@@ -968,34 +963,41 @@ public class NativeAudioPlugin extends Plugin {
 
     @PluginMethod
     public void pause(PluginCall call) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            onPlaybackThread(() -> pause(call));
+            return;
+        }
         Log.d(TAG, "pause() called, prepared=" + prepared + " isPlaying=" + isPlaying);
         pauseInternal();
         call.resolve();
     }
 
     private void pauseInternal() {
-        if (!prepared) {
-            Log.w(TAG, "pauseInternal: not prepared, ignoring");
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            onPlaybackThread(this::pauseInternal);
             return;
         }
-        if (mediaPlayer.isPlaying()) {
-            mediaPlayer.pause();
-            isPlaying = false;
-            updateState(false);
-            stopProgress();
-            notifyPlayState(false);
-            // A pause caused by transient focus loss must keep the focus
-            // request alive: abandoning it would also cancel the
-            // AUDIOFOCUS_GAIN callback that is supposed to resume playback.
-            if (!pausedForFocusLoss) abandonAudioFocus();
-            persistPlaybackState();
-            // Re-post the notification as a paused card: it stays visible so
-            // the user can resume from it, but it is no longer ongoing.
-            showNotification(false);
-            Log.d(TAG, "pauseInternal: paused");
-        } else {
-            Log.d(TAG, "pauseInternal: already paused");
+        focusState.pause();
+        pausePlayback();
+        abandonAudioFocus();
+    }
+
+    private void pausePlayback() {
+        // During URL resolution prepared is false, but the previous MediaPlayer
+        // may still be audible until reset. Pause it as well.
+        if (mediaPlayer != null) {
+            try {
+                if (mediaPlayer.isPlaying()) mediaPlayer.pause();
+            } catch (IllegalStateException e) {
+                Log.d(TAG, "MediaPlayer is not yet in a pausable state");
+            }
         }
+        isPlaying = false;
+        updateState(false);
+        stopProgress();
+        notifyPlayState(false);
+        persistPlaybackState();
+        showNotification(false);
     }
 
     private void notifyPlayState(boolean playing) {
@@ -1043,14 +1045,17 @@ public class NativeAudioPlugin extends Plugin {
 
     @PluginMethod
     public void stop(PluginCall call) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            onPlaybackThread(() -> stop(call));
+            return;
+        }
         Log.d(TAG, "stop() called");
+        focusState.pause();
+        pausePlayback();
         if (prepared) {
-            mediaPlayer.pause();
             mediaPlayer.seekTo(0);
         }
         isPlaying = false;
-        pausedForFocusLoss = false;
-        unduck();
         updateState(false);
         stopProgress();
         abandonAudioFocus();
@@ -1066,22 +1071,14 @@ public class NativeAudioPlugin extends Plugin {
             if (next >= 0) {
                 loadAndPlay(next, isPlaying);
             } else {
-                // Completion has already stopped MediaPlayer, so pauseInternal alone
-                // would leave isPlaying and the notification claiming playback.
-                if (prepared && mediaPlayer.isPlaying()) mediaPlayer.pause();
-                isPlaying = false;
-                updateState(false);
-                stopProgress();
-                notifyPlayState(false);
-                persistPlaybackState();
-                showNotification(false);
+                pauseInternal();
             }
             return;
         }
         if (!repeatOne && currentIndex + 1 >= playlist.size() && !playQueueRepeat) {
             // Sequential mode: the queue is finished, do not wrap around.
             Log.d(TAG, "nextInternal: end of playlist (sequential mode)");
-            if (prepared && mediaPlayer.isPlaying()) pauseInternal();
+            pauseInternal();
             return;
         }
         int n = (currentIndex + 1) % playlist.size();
@@ -1509,12 +1506,16 @@ public class NativeAudioPlugin extends Plugin {
 
     @PluginMethod
     public void setAudioFocusEnabled(PluginCall call) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            onPlaybackThread(() -> setAudioFocusEnabled(call));
+            return;
+        }
         Boolean enabledObj = call.getBoolean("enabled");
         boolean enabled = (enabledObj != null) ? enabledObj : true;
-        this.audioFocusEnabled = enabled;
-        if (!enabled) {
-            // Focus management is off: treat playback as always authorised.
-            audioFocusGranted = true;
+        if (focusState.isEnabled() != enabled) {
+            abandonAudioFocus();
+            focusState.setEnabled(enabled);
+            if (enabled && focusState.wantsPlayback()) startPlaybackIfAllowed();
         }
         Log.d(TAG, "Audio focus enabled: " + enabled);
         call.resolve();
@@ -1852,6 +1853,10 @@ public class NativeAudioPlugin extends Plugin {
 
     @PluginMethod
     public void setPlaybackRate(PluginCall call) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            onPlaybackThread(() -> setPlaybackRate(call));
+            return;
+        }
         Double rateObj = call.getDouble("rate");
         float rate = (rateObj != null) ? rateObj.floatValue() : 1.0f;
         rate = Math.max(0.5f, Math.min(2.0f, rate));
@@ -1864,7 +1869,9 @@ public class NativeAudioPlugin extends Plugin {
     }
 
     private void applyPlaybackRate(boolean preservePlaybackState) {
-        if (mediaPlayer != null && prepared) {
+        // A non-zero PlaybackParams speed implicitly starts a prepared player.
+        // While paused/lacking focus, cache playbackSpeed and apply on next play.
+        if (mediaPlayer != null && prepared && focusState.canStart() && mediaPlayer.isPlaying()) {
             boolean wasPlaying = mediaPlayer.isPlaying();
             try {
                 PlaybackParams params = new PlaybackParams();
