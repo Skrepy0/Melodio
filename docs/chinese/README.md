@@ -1,125 +1,93 @@
+<div align="center">
+
+<img src="../../android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.webp" alt="Melodio 应用图标" width="96" height="96" />
+
 # Melodio
 
-[![License](https://img.shields.io/badge/License-Apache%202.0-pink.svg)](../../LICENSE) [![Android](https://img.shields.io/badge/Platform-Android-3DDC84?logo=android)](https://developer.android.com) ![Min SDK](<https://img.shields.io/badge/Min%20SDK-24%20(Android%207.0)-green>)
+离线优先的 Android 音乐播放器。
 
-一个流畅、简洁的音乐播放器，专为 Android 打造。基于 Ionic Vue 和 Capacitor 构建，支持离线播放本地音频文件，也支持在线播放和下载音乐(通过基于`musicdl`的[后端](https://github.com/Skrepy0/Melodio-Backend))，提供清爽的播放体验、锁屏媒体控件以及完善的后台播放能力。
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache%202.0-blue?style=flat-square)](../../LICENSE)
+![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white)
+![Ionic Vue 8](https://img.shields.io/badge/Ionic_Vue-8-3880FF?style=flat-square&logo=ionic&logoColor=white)
 
-## 📱 适配系统
+[English](../../README.md) · [从源码构建](#从源码构建) · [歌词指南](lyrics.md) · [文档索引](../README.md)
 
-| 项目         | 说明                         |
-| ------------ | ---------------------------- |
-| **运行平台** | Android                      |
-| **最低版本** | Android 7.0 (Nougat, API 24) |
-| **目标版本** | Android 15 (API 36)          |
-| **架构**     | 支持 ARM64、ARMv7、x86_64    |
+</div>
 
-> 目前仅支持 Android 平台。
+Melodio 可以扫描手机里的音频文件，用歌单整理歌曲，支持拼音搜索和后台播放。也可以通过在线服务搜索、试听和下载音乐。
 
-## ✨ 功能特性
+播放页提供封面、歌词、播放控制和队列管理，歌曲列表中也有常用操作。界面支持浅色、深色和自定义主题色。
 
-### 🎵 音乐播放
+## 开始听歌
 
-- **本地音乐扫描** – 自动扫描设备存储中的音频文件，支持 FLAC、MP3、AAC、WAV、OGG 等主流格式
-- **原生播放引擎** – 通过自定义 Capacitor 插件调用 Android MediaPlayer + MediaSession，实现稳定流畅的播放体验
-- **在线搜索** - 通过后端请求获取在线歌曲数据，支持从多种不同的音乐源获取
-- **下载管理** - 管理正在下载中的歌曲, 支持暂停下载, 查看下载记录
-- **后台播放** – 即使应用退到后台也能持续播放，通知栏提供完整的媒体控制
-- **锁屏/通知栏控件** – 显示封面、歌曲信息、进度条，支持播放/暂停、上一首/下一首、拖动进度
-- **倍速播放** – 播放器界面一键切换播放速率（0.5x ~ 2.0x）
-- **播放模式切换** – 支持顺序播放、单曲循环，原生层高效处理循环逻辑
-- **线控/蓝牙按键支持** – 响应有线耳机和蓝牙设备的媒体按键（播放/暂停、上一首、下一首）
+支持 Android 7.0 及以上版本。安装后：
 
-### 📋 播放队列
+1. 允许应用访问音频，在首页菜单中选择「扫描曲库」。
+2. 点击歌曲播放。长按可多选，再批量加入歌单、播放队列或扫描黑名单。
+3. 打开播放页查看歌词，调整队列和播放速度。应用退到后台后，还能用通知栏、锁屏或耳机按键控制播放。
 
-- **队列管理** – 支持添加到队列、下一首播放、从队列移除
-- **拖拽排序** – 长按拖拽调整队列顺序
-- **清空队列** – 一键清空当前播放队列
+断网后仍可浏览本地曲库、播放音乐，已缓存的封面和歌词也能使用。在线搜索、下载，以及首次联网获取封面或歌词需要网络。
 
-### 🎤 歌单系统
+## 从源码构建
 
-- **自定义歌单** – 创建、重命名、删除歌单
-- **批量操作** – 多选歌曲后批量添加到歌单、队列或黑名单
-- **智能排序** – 支持按标题、艺术家、添加时间、修改时间排序，支持升序/降序及自定义拖拽排序
-- **"我喜欢的音乐"** – 内置默认歌单，一键收藏喜欢的歌曲
+构建前需要安装：
 
-### 🎨 封面获取
+- Node.js 22 或以上版本及 npm。
+- Android Studio、JDK 21。
+- Android SDK Platform 36。项目最低支持 API 24，编译和目标 SDK 均为 API 36。
 
-- **内嵌封面优先** – 优先读取音频文件中内嵌的专辑封面
-- **联网搜索** – 无封面时自动联网搜索（iTunes API）并本地缓存
-- **离线可用** – 缓存封面后断网也能正常显示
-
-### 🌓 界面体验
-
-- **暗黑模式** – 支持浅色/深色主题切换，可跟随系统或手动设置
-- **多语言** – 提供简体中文和英文界面，自动跟随系统语言
-- **拼音搜索** – 支持拼音模糊匹配搜索，输入拼音首字母即可快速找到歌曲
-- **系统状态栏适配** – 状态栏和导航栏颜色自动跟随应用主题，浅色/深色模式下图标清晰可见
-- **触觉反馈** – 关键操作提供轻柔的震动反馈
-
-### ⚙️ 辅助与智能
-
-- **耳机/蓝牙断开自动暂停** – 拔出耳机或断开蓝牙设备时自动暂停，防止外放尴尬
-- **音频焦点管理** – 其他应用播放音频时自动暂停，避免声音冲突
-- **自动清理无效歌曲** – 自动移除已被移动或删除的歌曲条目
-- **扫描黑名单** – 可将指定歌曲加入黑名单，扫描曲库时自动排除
-
-### 💾 数据管理
-
-- **数据备份** – 一键导出歌曲信息、歌单、设置等所有数据到 JSON 文件
-- **数据恢复** – 从 JSON 文件导入数据（注意会覆盖当前数据）
-
-## 🛠 技术栈
-
-- **前端框架**：Vue 3 + TypeScript + Vite
-- **移动端**：Ionic Vue 8 + Capacitor 8
-- **原生音频**：自定义 Capacitor 插件（Java），底层使用 Android MediaPlayer + MediaSession + `androidx.media`
-- **状态管理**：Pinia
-- **国际化**：vue-i18n
-- **图标**：Iconify（Material Design Icons）
-- **样式**：SCSS
-- **拼音搜索**：pinyin-match
-
-## 🚀 构建与运行
-
-### 环境要求
-
-- Node.js >= 22
-- Android Studio (最新稳定版), VS Code
-- Android SDK (API 24+)
-- Java JDK 21
-
-### 开发步骤
+在终端执行：
 
 ```bash
-# 安装依赖
+git clone https://github.com/Skrepy0/Melodio.git
+cd Melodio
 npm ci
-
-# 同步 Capacitor 原生项目
-npx cap sync
+npm run build
+npx cap sync android
+npm run android:open
 ```
 
-构建并在Android Studio打开
+等待 Android Studio 完成 Gradle 同步，选好设备或模拟器后运行。首次构建需要联网下载依赖。
 
-```bash
+以后只改前端时，运行 `npm run android:dev` 即可构建前端、复制资源并打开 Android Studio。安装或更新 Capacitor 插件后，重新执行 `npx cap sync android`。
 
-# 构建前端并同步到 Android 项目
-npm run android:build
+调试网页界面可以运行 `npm run dev`。本地扫描、原生后台播放和系统媒体控件需要在 Android 上验证。
 
-# 在 Android Studio 中打开
-npx cap open android
+## 功能
 
-# 或者用下面这一行构建前端并在 Android Studio 中打开
-npm run android:dev
-```
+### 管理自己的曲库
 
-## 歌词与文档
+- 扫描 FLAC、MP3、AAC、WAV、OGG 等常见格式，清理已移动或删除的歌曲条目。具体能否解码取决于设备。
+- 创建、重命名或删除歌单，批量管理歌曲，也可以收藏到内置的「我喜欢的音乐」。
+- 按歌名、歌手或专辑搜索，支持拼音和首字母匹配。歌曲可按标题、艺术家、添加时间、修改时间排序，也可以手动拖拽。
+- 优先读取音频中的内嵌封面，找不到时再联网搜索并缓存。
+- 不想出现在曲库中的歌曲，可以加入扫描黑名单。
 
-支持同步歌词、公共 Meting 搜索与 LRCLIB 回退、可配置重试、缓存管理，以及后台 MediaSession 歌词同步。
+### 播放与歌词
 
-- [歌词使用与开发指南](lyrics.md)
-- [文档索引](../README.md)
+- 使用 Android MediaPlayer 和 MediaSession 实现后台播放，支持通知栏、锁屏及有线 / 蓝牙耳机的媒体按键。
+- 向队列添加歌曲、设为下一首、移除歌曲或清空队列，长按拖拽可调整顺序。
+- 支持顺序播放、单曲循环和打乱队列，也可以在播放设置中切换为随机播放模式。播放速度可在 0.5×～2.0× 间切换。
+- 歌词随进度高亮、滚动，支持联网搜索、来源回退、自动重试和缓存管理。Android 原生层支持将当前歌词同步到系统媒体信息，显示效果取决于系统。
+- 耳机或蓝牙断开、其他应用占用音频焦点时，自动暂停播放。
 
-## 验证
+歌词来源、重试设置、缓存管理和锁屏显示的详细说明见[歌词指南](lyrics.md)。
+
+### 在线音乐与日常设置
+
+- 在线搜索使用基于 `musicdl` 的 [Melodio Backend](https://github.com/Skrepy0/Melodio-Backend)，可搜索多个音乐源、在线播放、暂停下载任务和查看下载记录。能搜到哪些结果，取决于后端和对应来源。
+- 浅色 / 深色模式可以跟随系统，也可以手动选择。支持自定义主题色、简体中文和英文界面，状态栏与导航栏会适配主题，部分操作带有触觉反馈。
+- 歌曲信息、歌单和设置等应用数据可以导出为 JSON，也能从备份恢复。恢复会覆盖对应的现有数据，操作前建议先备份。
+
+备份不包含音频文件和 Android 原生歌词缓存。换手机时，记得另外复制音乐文件。
+
+## 开发与验证
+
+前端使用 Vue 3、TypeScript 和 Ionic Vue 8，通过 Vite 构建、Capacitor 8 连接 Android。状态管理用 Pinia，国际化用 vue-i18n，样式用 SCSS，图标用 Iconify。
+
+原生播放插件使用 Java、MediaPlayer 和 MediaSessionCompat。
+
+在仓库根目录运行：
 
 ```bash
 npm run lint
@@ -127,8 +95,24 @@ npx vue-tsc --noEmit
 npm run test:unit -- --run
 ```
 
-Android 检查：在 `android/` 目录运行 `./gradlew :app:testDebugUnitTest :app:lintDebug`；PowerShell 使用 `.\gradlew.bat`。浏览器测试：先运行 `npm run dev`，再在另一个终端运行 `npx cypress run`。
+其他检查：
 
-## 📄 许可证
+| 检查                    | 命令                                                                     |
+| ----------------------- | ------------------------------------------------------------------------ |
+| 前端构建                | `npm run build`                                                          |
+| 浏览器回归测试          | `npm run test:e2e`（自动启动开发服务器）                                 |
+| Android 单元测试与 Lint | 在 `android/` 目录运行 `./gradlew :app:testDebugUnitTest :app:lintDebug` |
 
-本项目采用 [Apache License Version 2.0](../../LICENSE) 开源。
+Windows PowerShell 下，Gradle 命令使用 `.\gradlew.bat` 替代 `./gradlew`。
+
+更换公共歌词服务时，将仓库根目录的 `.env.example` 复制为 `.env.local`，修改 `VITE_METING_API_URL`，再重启开发服务器或重新构建。这个配置会打包进客户端，不要在里面放密钥。接口协议见[歌词指南](lyrics.md#更换公共服务)。
+
+## 文档与反馈
+
+- [歌词指南](lyrics.md)：歌词设置、缓存、后台同步与常见问题。
+- [文档索引](../README.md)：用户文档与开发入口。
+- [GitHub Issues](https://github.com/Skrepy0/Melodio/issues)：反馈问题或提出功能建议。播放有问题时，请附上 Android 版本、应用版本和复现步骤。
+
+## 许可证
+
+本项目采用 [Apache License 2.0](../../LICENSE)。
