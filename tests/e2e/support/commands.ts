@@ -167,6 +167,7 @@ function installNativeStubs(win: any) {
       setMetadata: noop,
       updatePlaybackState: noop,
       setRepeatMode: noop,
+      setPlayMode: noop,
       setCurrentIndex: noop,
       setPlayQueueRepeat: noop,
       getEmbeddedCover: async () => ({}),

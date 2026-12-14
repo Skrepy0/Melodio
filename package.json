@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vue-tsc && vite build",
     "preview": "vite preview",
-    "test:e2e": "start-server-and-test dev http://127.0.0.1:5173 \"cypress run\"",
+    "test:e2e": "node scripts/test-e2e.mjs",
     "test:unit": "vitest",
     "test:coverage": "vitest run --coverage",
     "lint": "eslint .",

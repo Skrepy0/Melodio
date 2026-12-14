@@ -450,14 +450,34 @@ describe('DataSettingsPage', () => {
 
   it('reports an import failure without reloading', async () => {
     vi.useFakeTimers()
-    vi.mocked(importLocalStorage).mockRejectedValueOnce(new Error('bad file'))
-    const wrapper = mountPage(DataSettingsPage)
-    await nextTick()
+    const reload = vi.fn()
+    const originalLocation = window.location
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { ...originalLocation, reload },
+    })
+    vi.mocked(importLocalStorage).mockImplementationOnce(async () => {
+      // A storage notification is unrelated to the page's reload timeout.
+      // jsdom dispatches it through a zero-delay timer.
+      localStorage.setItem('import-failure-test', 'pending storage event')
+      throw new Error('bad file')
+    })
+    try {
+      const wrapper = mountPage(DataSettingsPage)
+      await nextTick()
 
-    link(wrapper, t('settings.other.importData')).props('click')()
-    await vi.waitFor(() => expect(toast.error).toHaveBeenCalled())
-    expect(vi.getTimerCount()).toBe(0)
-    vi.useRealTimers()
+      await link(wrapper, t('settings.other.importData')).props('click')()
+      expect(toast.error).toHaveBeenCalled()
+      expect(reload).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(1000)
+      expect(reload).not.toHaveBeenCalled()
+    } finally {
+      Object.defineProperty(window, 'location', {
+        configurable: true,
+        value: originalLocation,
+      })
+      vi.useRealTimers()
+    }
   })
 
   it('goes back', async () => {
