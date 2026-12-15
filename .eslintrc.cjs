@@ -7,6 +7,12 @@ module.exports = {
   parserOptions: {
     ecmaVersion: 2020,
   },
+  overrides: [
+    {
+      files: ['scripts/**/*.mjs', 'tests/release/**/*.mjs'],
+      parserOptions: { ecmaVersion: 2022, sourceType: 'module' },
+    },
+  ],
   rules: {
     'no-extra-semi': 'off',
     '@typescript-eslint/no-extra-semi': 'off',

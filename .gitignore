@@ -37,3 +37,6 @@ superpowers
 # Local environment overrides
 .env.local
 .env.*.local
+android/signing.properties
+*.jks
+*.keystore
