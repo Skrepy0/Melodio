@@ -197,6 +197,12 @@ describe('About', () => {
     cy.get('.about-page').should('exist')
     cy.contains('开源仓库').should('exist')
     cy.contains('许可证').should('exist')
+    cy.get('[data-testid="app-update"]').within(() => {
+      cy.contains('应用更新').should('be.visible')
+      cy.contains('应用内更新仅支持 Android 安装版。').should('be.visible')
+      cy.contains('button', '在浏览器中查看发布页').should('be.visible')
+      cy.contains('button', /^安装更新$/).should('not.exist')
+    })
   })
 })
 
