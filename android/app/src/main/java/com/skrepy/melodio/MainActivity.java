@@ -14,6 +14,7 @@ import androidx.core.view.WindowCompat;
 
 import com.getcapacitor.BridgeActivity;
 import com.skrepy.melodio.plugins.DownloaderPlugin;
+import com.skrepy.melodio.plugins.AppUpdaterPlugin;
 import com.skrepy.melodio.plugins.MusicSignerPlugin;
 import com.skrepy.melodio.plugins.NativeAudioPlugin;
 import com.skrepy.melodio.plugins.SystemBarPlugin;
@@ -116,6 +117,7 @@ public class MainActivity extends BridgeActivity {
         this.registerPlugin(SystemBarPlugin.class);
         this.registerPlugin(MusicSignerPlugin.class);
         this.registerPlugin(DownloaderPlugin.class);
+        this.registerPlugin(AppUpdaterPlugin.class);
         super.load();
         // Older WebViews may report zero CSS safe-area insets. Let the system
         // reserve bar space below Android 15; Capacitor handles insets on 15+.

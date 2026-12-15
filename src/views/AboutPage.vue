@@ -6,6 +6,7 @@ import { IonPage } from '@ionic/vue'
 import { Capacitor } from '@capacitor/core'
 import { Browser } from '@capacitor/browser'
 import PageTitle from '@/components/PageTitle.vue'
+import AppUpdatePanel from '@/components/settings/AppUpdatePanel.vue'
 
 const router = useRouter()
 const version = ref(__APP_VERSION__)
@@ -71,6 +72,8 @@ const openUrl = async (url: string) => {
             </div>
           </div>
         </div>
+
+        <AppUpdatePanel />
 
         <div class="license-text">
           <div class="license-title">Apache License, Version 2.0</div>
