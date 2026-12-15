@@ -24,8 +24,11 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: platform-tools
       - run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
-      - run: npm ci
+      # MediaStore 1.x declares Capacitor 6 peers; keep the existing Capacitor 8 dependency tree.
+      - run: npm ci --legacy-peer-deps
       - run: npm run lint && npm run test:release && npm run test:unit -- --run
       - run: npm run build && npm run test:e2e && npx cap sync android
       - run: bash gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
@@ -70,8 +73,10 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: platform-tools
       - run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
-      - run: npm ci
+      - run: npm ci --legacy-peer-deps
       - run: npm run build && npx cap sync android
       - name: Decode existing release keystore
         env:
