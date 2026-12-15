@@ -5,6 +5,8 @@ Move completed entries from Unreleased into a version section before tagging.
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-16
+
 ### ✨ Changelog
 
 - Fixed a bug where playback focus caused missed pauses
