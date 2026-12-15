@@ -12,6 +12,8 @@ An offline-first music player for Android.
 
 [中文](docs/chinese/README.md) · [Build from source](#build-from-source) · [Lyrics guide](docs/lyrics.md) · [Documentation](docs/README.md)
 
+If you find Melodio useful, please give it a star ⭐. Thanks for your support!
+
 </div>
 
 Melodio scans audio files on your phone, organizes songs into playlists, and supports pinyin search and background playback. You can also search, stream, and download music through online services.
