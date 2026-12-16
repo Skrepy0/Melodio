@@ -35,7 +35,7 @@ export function parseBadging(text) {
   }
 }
 
-export function createManifest(facts, expected, fileName, size, sha256) {
+export function createManifest(facts, expected, fileName, size, sha256, notes = '') {
   if (
     facts.applicationId !== 'com.skrepy.melodio' ||
     facts.version !== expected.version ||
@@ -49,5 +49,11 @@ export function createManifest(facts, expected, fileName, size, sha256) {
   ) {
     throw new Error('APK identity/version/size/hash does not match release')
   }
-  return { schemaVersion: 1, ...facts, apk: { fileName, size, sha256 } }
+  const manifest = { schemaVersion: 1, ...facts, apk: { fileName, size, sha256 }, notes }
+  if (
+    typeof notes !== 'string' ||
+    Buffer.byteLength(JSON.stringify(manifest, null, 2) + '\n') > 65536
+  )
+    throw new Error('Update manifest exceeds the native UTF-8 size limit')
+  return manifest
 }

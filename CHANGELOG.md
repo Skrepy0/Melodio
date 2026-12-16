@@ -5,6 +5,9 @@ Move completed entries from Unreleased into a version section before tagging.
 
 ## [Unreleased]
 
+- Check for app updates through public GitHub Release assets without using the GitHub API.
+- Cache validated update checks and respect rate-limit retry deadlines; do not report every HTTP 403 as excessive requests.
+
 ## [0.1.3] - 2026-12-16
 
 ### ✨ Changelog

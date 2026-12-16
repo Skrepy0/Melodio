@@ -93,8 +93,9 @@ describe('showPlaylistSelector', () => {
     expect(rows[1].textContent).toContain('highway')
     ;(rows[1] as HTMLElement).click()
     await expect(pending).resolves.toEqual(playlists[1])
-    await flushDom()
-    expect(document.body.querySelector('.playlist-selector-container')).toBeNull()
+    await vi.waitFor(() =>
+      expect(document.body.querySelector('.playlist-selector-container')).toBeNull()
+    )
   })
 
   it('falls back to the song count when a description is missing', async () => {

@@ -52,3 +52,23 @@ test('parses facts from actual APK badging and verifies expected identity', () =
     createManifest(facts, { version: '0.1.3', versionCode: 3 }, 'x.apk', 123, 'a'.repeat(64))
   )
 })
+
+test('ships changelog notes in the manifest without exceeding the native UTF-8 limit', () => {
+  const facts = {
+    applicationId: 'com.skrepy.melodio',
+    version: '0.1.4',
+    versionCode: 3,
+    minSdkVersion: 24,
+  }
+  const create = (notes) =>
+    createManifest(
+      facts,
+      { version: '0.1.4', versionCode: 3 },
+      'Melodio-0.1.4.apk',
+      123,
+      'a'.repeat(64),
+      notes
+    )
+  assert.equal(create('### Added\n- 中文更新').notes, '### Added\n- 中文更新')
+  assert.throws(() => create('中'.repeat(30000)), /limit/)
+})

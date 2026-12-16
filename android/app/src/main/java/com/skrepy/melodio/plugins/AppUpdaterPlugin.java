@@ -17,7 +17,6 @@ import java.io.FileOutputStream;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
-import org.json.JSONArray;
 import org.json.JSONObject;
 import okhttp3.Response;
 
@@ -27,6 +26,7 @@ public class AppUpdaterPlugin extends Plugin {
     private final AtomicBoolean busy = new AtomicBoolean();
     private final AtomicBoolean cancelled = new AtomicBoolean();
     private final UpdateHttp http = new UpdateHttp();
+    private final UpdateChecker checker = new UpdateChecker(http);
     private UpdateRelease release;
     private SharedPreferences prefs;
     private File directory, apk, partial;
@@ -141,22 +141,7 @@ public class AppUpdaterPlugin extends Plugin {
             http.reset();
             status = "checking";
             emit();
-            JSONObject latest = new JSONObject(http.text(UpdateHttp.LATEST, 262144));
-            if (latest.optBoolean("draft", true) || latest.optBoolean("prerelease", true)) throw new Exception("INVALID_RELEASE");
-            String tag = latest.getString("tag_name");
-            if (!tag.matches("v(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)")) throw new Exception("INVALID_RELEASE");
-            JSONArray assets = latest.getJSONArray("assets");
-            JSONObject metadata = asset(assets, "update.json");
-            if (UpdateRelease.integer(metadata, "size") > 65536) throw new Exception("INVALID_RELEASE");
-            String metadataUrl = metadata.getString("browser_download_url");
-            if (!metadataUrl.equals("https://github.com/Skrepy0/Melodio/releases/download/" + tag + "/update.json")) throw new Exception("INVALID_RELEASE");
-            JSONObject manifest = new JSONObject(http.text(metadataUrl, 65536));
-            String name = manifest.getJSONObject("apk").getString("fileName");
-            JSONObject binary = asset(assets, name);
-            UpdateRelease candidate = new UpdateRelease(manifest, binary.getString("browser_download_url"),
-                latest.optString("body", ""), latest.getString("html_url"));
-            if (!("v" + candidate.version).equals(tag) || candidate.size != UpdateRelease.integer(binary, "size") ||
-                !candidate.url.equals("https://github.com/Skrepy0/Melodio/releases/download/" + tag + "/" + name)) throw new Exception("INVALID_RELEASE");
+            UpdateRelease candidate = checker.check();
             if (candidate.minSdk > Build.VERSION.SDK_INT) throw new Exception("UNSUPPORTED_ANDROID");
             clearCandidate();
             if (candidate.code <= UpdateApk.code(UpdateApk.installed(getContext()))) {
@@ -170,19 +155,6 @@ public class AppUpdaterPlugin extends Plugin {
             call.resolve(snapshot());
         });
     }
-    private static JSONObject asset(JSONArray assets, String name) throws Exception {
-        JSONObject found = null;
-        for (int i = 0; i < assets.length(); i++) {
-            JSONObject item = assets.getJSONObject(i);
-            if (name.equals(item.optString("name"))) {
-                if (found != null || !"uploaded".equals(item.optString("state"))) throw new Exception("INVALID_RELEASE");
-                found = item;
-            }
-        }
-        if (found == null) throw new Exception("MISSING_ASSET");
-        return found;
-    }
-
     @PluginMethod public void downloadUpdate(PluginCall call) {
         // Claim busy before enqueueing; only the worker ever mutates candidate/status/files.
         if (!busy.compareAndSet(false, true)) { call.reject("BUSY", "BUSY"); return; }

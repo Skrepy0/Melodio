@@ -1,6 +1,8 @@
 # Release and App Updates
 
-The sole editing source for release notes is `CHANGELOG.md` in the repository root. The Release workflow writes the corresponding `## [version]` section into the Release body; the app reads the body and displays it as plain text. `update.json` only provides the installer package and version metadata.
+The sole editing source for release notes is `CHANGELOG.md` in the repository root. The Release workflow writes the corresponding `## [version]` section into both the Release body and the optional `notes` field in `update.json`. The app displays these notes as plain text.
+
+Update checks read `https://github.com/Skrepy0/Melodio/releases/latest/download/update.json` directly, without the GitHub REST API or an embedded token. The manifest supplies the version, package size, SHA-256, and optional notes; APK and release-page URLs are pinned to that version in this repository. Older manifests without notes remain supported. The complete UTF-8 manifest must fit within 65,536 bytes. Validated checks are cached for five minutes within the app process; server rate-limit deadlines are respected.
 
 ## Initial Setup
 
