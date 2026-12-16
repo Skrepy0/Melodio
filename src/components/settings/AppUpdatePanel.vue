@@ -5,9 +5,11 @@ import { Browser } from '@capacitor/browser'
 import { Icon } from '@iconify/vue'
 import type { PluginListenerHandle } from '@capacitor/core'
 import { useUpdaterStore } from '@/stores/updater'
+import { releaseNotesLink, renderReleaseNotes } from '@/utils/releaseNotesMarkdown'
 
 const updater = useUpdaterStore()
 const release = computed(() => updater.snapshot.release)
+const notesHtml = computed(() => renderReleaseNotes(release.value?.notes ?? ''))
 const canDownload = computed(
   () => !!release.value && ['available', 'interrupted', 'error'].includes(updater.snapshot.status)
 )
@@ -39,6 +41,20 @@ const hasRelease = computed(() => !!release.value && phase.value !== 'checking')
 const isTransferring = computed(() => ['downloading', 'verifying'].includes(phase.value))
 const showStatus = computed(() => ['checking', 'current', 'interrupted'].includes(phase.value))
 const showBrowser = computed(() => !updater.supported || phase.value === 'error')
+
+async function openNotesLink(event: MouseEvent) {
+  const anchor = event.target instanceof Element ? event.target.closest('a[href]') : null
+  if (!anchor) return
+  event.preventDefault()
+  const url = releaseNotesLink(anchor.getAttribute('href') ?? '')
+  if (!url) return
+  try {
+    browserFailed.value = false
+    await Browser.open({ url })
+  } catch {
+    browserFailed.value = true
+  }
+}
 
 async function openReleases() {
   try {
@@ -110,7 +126,16 @@ onUnmounted(() => {
             <span>{{ $t('updater.notes') }}</span>
             <Icon class="notes-chevron" icon="mdi:chevron-down" :width="18" aria-hidden="true" />
           </summary>
-          <pre>{{ release.notes || $t('updater.noNotes') }}</pre>
+          <!-- Raw HTML and images are disabled by the Markdown renderer. -->
+          <!-- eslint-disable vue/no-v-html -->
+          <div
+            v-if="release.notes"
+            class="release-notes"
+            v-html="notesHtml"
+            @click="openNotesLink"
+          />
+          <!-- eslint-enable vue/no-v-html -->
+          <p v-else class="release-notes">{{ $t('updater.noNotes') }}</p>
         </details>
         <div v-if="isTransferring" class="update-progress">
           <div class="progress-status">
@@ -259,15 +284,83 @@ onUnmounted(() => {
     flex-shrink: 0;
     color: var(--text-tertiary);
   }
-  pre {
+  .release-notes {
     margin: 0 0 var(--space-3);
-    white-space: pre-wrap;
     overflow-wrap: anywhere;
     color: var(--text-secondary);
     font: inherit;
     max-height: 240px;
     overflow: auto;
     @include custom-scrollbar(3px);
+
+    :deep(h1),
+    :deep(h2),
+    :deep(h3),
+    :deep(h4),
+    :deep(h5),
+    :deep(h6) {
+      margin: 1em 0 0.5em;
+      color: var(--text-color);
+      font-size: 1.05em;
+      font-weight: 600;
+      line-height: 1.4;
+    }
+    :deep(p),
+    :deep(ul),
+    :deep(ol),
+    :deep(pre),
+    :deep(blockquote),
+    :deep(table) {
+      margin: 0.65em 0;
+    }
+    :deep(ul),
+    :deep(ol) {
+      padding-inline-start: 1.5em;
+    }
+    :deep(code) {
+      padding: 0.1em 0.3em;
+      border-radius: var(--radius-xs);
+      background: var(--bg-secondary);
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 0.9em;
+    }
+    :deep(pre) {
+      padding: var(--space-2);
+      background: var(--bg-secondary);
+      white-space: pre-wrap;
+    }
+    :deep(pre code) {
+      padding: 0;
+      background: transparent;
+    }
+    :deep(blockquote) {
+      margin-inline: 0;
+      padding-inline-start: var(--space-3);
+      border-inline-start: 2px solid var(--hairline-strong);
+    }
+    :deep(table) {
+      display: block;
+      max-width: 100%;
+      overflow-x: auto;
+      border-collapse: collapse;
+    }
+    :deep(th),
+    :deep(td) {
+      padding: var(--space-1) var(--space-2);
+      border: 1px solid var(--hairline);
+      text-align: start;
+    }
+    :deep(a) {
+      color: var(--primary-color);
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+    :deep(> :first-child) {
+      margin-top: 0;
+    }
+    :deep(> :last-child) {
+      margin-bottom: 0;
+    }
   }
 }
 .update-actions {

@@ -5,6 +5,7 @@ Move completed entries from Unreleased into a version section before tagging.
 
 ## [Unreleased]
 
+- Render update release notes as Markdown while blocking active HTML and remote images.
 - Check for app updates through public GitHub Release assets without using the GitHub API.
 - Cache validated update checks and respect rate-limit retry deadlines; do not report every HTTP 403 as excessive requests.
 

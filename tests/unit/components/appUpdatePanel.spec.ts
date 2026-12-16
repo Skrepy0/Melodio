@@ -25,13 +25,64 @@ beforeEach(() => {
   vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('android')
   mockMethod('AppUpdater', 'getStatus', () => state)
 })
-it('renders Release.body as text and offers download', async () => {
+it('escapes raw HTML in release notes and offers download', async () => {
   const wrapper = mountComponent(AppUpdatePanel)
   await flushPromises()
-  expect(wrapper.get('pre').text()).toContain('<img src=x onerror=alert(1)>')
+  expect(wrapper.get('.release-notes').text()).toContain('<img src=x onerror=alert(1)>')
   expect(wrapper.find('img').exists()).toBe(false)
   expect(wrapper.text()).toContain('0.1.4')
   expect(wrapper.findAll('button').some((button) => button.text().includes('下载'))).toBe(true)
+  wrapper.unmount()
+})
+it('renders Markdown headings, lists, emphasis and code in release notes', async () => {
+  mockMethod('AppUpdater', 'getStatus', () => ({
+    ...state,
+    release: {
+      ...state.release,
+      notes:
+        '### 更新内容\n\n- **修复** `播放`\n\n1. 重新检测\n\n~~旧问题~~\n\n```text\nexample\n```',
+    },
+  }))
+  const wrapper = mountComponent(AppUpdatePanel)
+  await flushPromises()
+  const notes = wrapper.get('.release-notes')
+  expect(notes.get('h3').text()).toBe('更新内容')
+  expect(notes.get('ul li strong').text()).toBe('修复')
+  expect(notes.get('ul li code').text()).toBe('播放')
+  expect(notes.get('ol li').text()).toBe('重新检测')
+  expect(notes.get('s').text()).toBe('旧问题')
+  expect(notes.get('pre code').text()).toContain('example')
+  wrapper.unmount()
+})
+it('blocks active HTML, unsafe links and remotely loaded images', async () => {
+  mockMethod('AppUpdater', 'getStatus', () => ({
+    ...state,
+    release: {
+      ...state.release,
+      notes:
+        '<script>alert(1)</script>\n\n<iframe src="https://example.org"></iframe>\n\n' +
+        '[bad](javascript:alert%281%29)\n\n[data](data:text/html,test)\n\n' +
+        '[file](file:///secret)\n\n![tracking](https://example.org/pixel.png)',
+    },
+  }))
+  const wrapper = mountComponent(AppUpdatePanel)
+  await flushPromises()
+  const notes = wrapper.get('.release-notes')
+  expect(notes.find('script, iframe, img, object, svg').exists()).toBe(false)
+  for (const link of notes.findAll('a')) expect(link.attributes('href')).toMatch(/^https?:\/\//)
+  wrapper.unmount()
+})
+it('opens Markdown links through the browser plugin', async () => {
+  const open = vi.fn(async () => undefined)
+  mockMethod('Browser', 'open', open)
+  mockMethod('AppUpdater', 'getStatus', () => ({
+    ...state,
+    release: { ...state.release, notes: '[查看详情](https://github.com/Skrepy0/Melodio/releases)' },
+  }))
+  const wrapper = mountComponent(AppUpdatePanel)
+  await flushPromises()
+  await wrapper.get('.release-notes a').trigger('click')
+  expect(open).toHaveBeenCalledWith({ url: 'https://github.com/Skrepy0/Melodio/releases' })
   wrapper.unmount()
 })
 it('shows progress and cancellation without offering installation early', async () => {

@@ -38,6 +38,7 @@
     "@odion-cloud/capacitor-mediastore": "^1.0.21",
     "cordova-plugin-file": "^8.1.3",
     "ionicons": "^7.0.0",
+    "markdown-it": "15.1.0",
     "pinia": "^3.0.4",
     "pinyin-match": "^1.2.10",
     "prettier": "^3.8.3",
