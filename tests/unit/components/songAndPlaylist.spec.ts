@@ -159,6 +159,7 @@ describe('SongItem', () => {
     await nextTick()
 
     expect(store.getPlayQueue().map((s) => s.id)).toEqual([a.id, c.id, b.id])
+    expect(store.getPlayQueue()[1].playNextId).toEqual(expect.any(String))
   })
 
   it('calls the delete handler', async () => {

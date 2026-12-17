@@ -1,6 +1,7 @@
 import type { LyricCacheEntry, LyricCacheRecord } from '@/utils/lyricCache'
 import type { PlayMode } from '@/utils/interface'
 export interface SongItem {
+  playNextId?: string
   url: string
   title: string
   artist: string

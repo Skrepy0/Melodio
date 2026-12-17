@@ -186,28 +186,80 @@ describe('init', () => {
 })
 
 describe('play queue', () => {
-  it('waits for reordered native playlist before applying its new current index', async () => {
+  it('gives repeated play-next requests separate identities without changing the library song', async () => {
+    const store = useAppStore()
+    const [a, b] = makeSongs(2)
+    store.setPlayQueue([a, b])
+    store.playData.currentIndex = 0
+    store.playNext(a)
+    store.playNext(a)
+    const queue = store.getPlayQueue()
+    expect(queue.map((song) => song.id)).toEqual([a.id, a.id, a.id, b.id])
+    expect(queue[1].playNextId).toEqual(expect.any(String))
+    expect(queue[2].playNextId).toEqual(expect.any(String))
+    expect(queue[1].playNextId).not.toBe(queue[2].playNextId)
+    expect(a.playNextId).toBeUndefined()
+    expect(store.playData.currentIndex).toBe(0)
+    const items = await usePlayerStore().buildNativePlaylist(queue)
+    expect(items[1].playNextId).toBe(queue[1].playNextId)
+    expect(items[2].playNextId).toBe(queue[2].playNextId)
+  })
+
+  it('syncs a play-next insertion before asking native to advance in shuffle mode', async () => {
     const store = useAppStore()
     store.setShuffleBehavior('playback')
     store.setPlayMode('shuffle')
-    const songs = makeSongs(3)
-    let finishPlaylist: () => void = () => {}
-    const playlist = native(
-      'setPlaylist',
-      () =>
-        new Promise<void>((resolve) => {
-          finishPlaylist = resolve
-        })
-    )
-    const index = native('setCurrentIndex')
-    store.setPlayQueue([songs[2], songs[0], songs[1]])
-    const updating = store.setCurrentIndex(1)
-    await vi.waitFor(() => expect(playlist).toHaveBeenCalled())
-    expect(index).not.toHaveBeenCalled()
-    finishPlaylist()
-    await updating
-    expect(index).toHaveBeenCalledWith({ index: 1 })
+    const [a, b, c] = makeSongs(3)
+    store.setPlayQueue([a, b])
+    store.playData.currentIndex = 0
+    let syncedTitles: string[] = []
+    native('setPlaylist', async ({ songs }: { songs: { title: string }[] }) => {
+      await Promise.resolve()
+      syncedTitles = songs.map((song) => song.title)
+    })
+    const next = native('next', () => {
+      expect(syncedTitles).toEqual([a.title, c.title, b.title])
+    })
+    store.playNext(c)
+    await store.nextSong()
+    expect(next).toHaveBeenCalledOnce()
   })
+
+  it('can queue play-next on an empty queue without starting playback', () => {
+    const store = useAppStore()
+    const song = makeSong()
+    const play = native('playIndex')
+    store.playNext(song)
+    expect(store.getPlayQueue().map((entry) => entry.id)).toEqual([song.id])
+    expect(play).not.toHaveBeenCalled()
+    expect(store.playData.isPlaying).toBe(false)
+  })
+
+  it.each(['shuffle', 'sequential'] as const)(
+    'waits for reordered native playlist before applying its new current index in %s',
+    async (mode) => {
+      const store = useAppStore()
+      store.setShuffleBehavior('playback')
+      store.setPlayMode(mode)
+      const songs = makeSongs(3)
+      let finishPlaylist: () => void = () => {}
+      const playlist = native(
+        'setPlaylist',
+        () =>
+          new Promise<void>((resolve) => {
+            finishPlaylist = resolve
+          })
+      )
+      const index = native('setCurrentIndex')
+      store.setPlayQueue([songs[2], songs[0], songs[1]])
+      const updating = store.setCurrentIndex(1, mode === 'sequential')
+      await vi.waitFor(() => expect(playlist).toHaveBeenCalled())
+      expect(index).not.toHaveBeenCalled()
+      finishPlaylist()
+      await updating
+      expect(index).toHaveBeenCalledWith({ index: 1 })
+    }
+  )
   it('persists shuffle behavior and exits shuffle when returning to queue shuffling', async () => {
     const store = useAppStore()
     expect(store.getShuffleBehavior()).toBe('queue')

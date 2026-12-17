@@ -527,6 +527,7 @@ public class NativeAudioPlugin extends Plugin {
             try {
                 JSONObject o = arr.getJSONObject(i);
                 SongItem s = new SongItem();
+                s.playNextId = o.optString("playNextId", "");
                 s.url = o.getString("url");
                 s.title = o.optString("title", "Unknown");
                 s.artist = o.optString("artist", "");
@@ -548,7 +549,13 @@ public class NativeAudioPlugin extends Plugin {
         if (currentIndex < 0 || currentIndex >= playlist.size()) {
             currentIndex = -1;
         }
-        if (shufflePlayback) shuffleNavigator.sync(newKeys, currentIndex);
+        if (shufflePlayback) {
+            List<String> playNextKeys = new java.util.ArrayList<>();
+            for (int i = 0; i < playlist.size(); i++) {
+                if (!playlist.get(i).playNextId.isEmpty()) playNextKeys.add(newKeys.get(i));
+            }
+            shuffleNavigator.sync(newKeys, currentIndex, playNextKeys);
+        }
 
         if (playlist.isEmpty()) {
             // The queue was cleared (e.g. the web layer emptied it). Leaving a
@@ -585,9 +592,17 @@ public class NativeAudioPlugin extends Plugin {
     }
 
     private List<String> shuffleKeys() {
+        return shuffleKeys(playlist);
+    }
+
+    static List<String> shuffleKeys(List<SongItem> songs) {
         List<String> keys = new java.util.ArrayList<>();
         java.util.Map<String, Integer> occurrences = new java.util.HashMap<>();
-        for (SongItem song : playlist) {
+        for (SongItem song : songs) {
+            if (!song.playNextId.isEmpty()) {
+                keys.add("next\n" + song.playNextId);
+                continue;
+            }
             int occurrence = occurrences.containsKey(song.url) ? occurrences.get(song.url) : 0;
             occurrences.put(song.url, occurrence + 1);
             keys.add(song.url + "\n" + occurrence);
@@ -1955,6 +1970,7 @@ public class NativeAudioPlugin extends Plugin {
 
     static class SongItem {
         String url, title, artist, album, cover, lyric;
+        String playNextId = "";
         long duration;
         NativeLyricsRepository.Query lyricQuery() {
             return new NativeLyricsRepository.Query(url, title, artist, album, lyric == null ? "" : lyric, duration);

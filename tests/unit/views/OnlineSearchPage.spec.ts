@@ -6,7 +6,7 @@ import OnlineSongItemSelectable from '@/components/song/OnlineSongItemSelectable
 import SearchBox from '@/components/SearchBox.vue'
 import NowPlayingBar from '@/components/NowPlayingBar.vue'
 import { useAppStore } from '@/stores/app'
-import { makeOnlineSong } from '../helpers/factories'
+import { makeOnlineSong, makeSongs } from '../helpers/factories'
 import { resetPlugins } from '../helpers/capacitor'
 import { mountComponent } from '../helpers/mount'
 import { clearStorage, freshPinia } from '../helpers/store'
@@ -88,6 +88,32 @@ function seedResults(
 }
 
 describe('OnlineSearchPage', () => {
+  it('queues distinct play-next requests from search results after the current song', async () => {
+    const { store } = seedResults([makeOnlineSong({ name: 'Insert next' })])
+    const [a, b] = makeSongs(2)
+    store.setShuffleBehavior('playback')
+    store.setPlayMode('shuffle')
+    store.setPlayQueue([a, b])
+    store.playData.currentIndex = 0
+    const wrapper = mountPage()
+    await nextTick()
+    await selectMenu(wrapper, 0, 'next')
+    const firstId = store.getPlayQueue()[1].playNextId
+    await selectMenu(wrapper, 0, 'next')
+    const queue = store.getPlayQueue()
+    expect(queue.map((song) => song.title)).toEqual([
+      a.title,
+      'Insert next',
+      'Insert next',
+      b.title,
+    ])
+    expect(queue[1].playNextId).toEqual(expect.any(String))
+    expect(firstId).toEqual(expect.any(String))
+    expect(queue[1].playNextId).not.toBe(firstId)
+    expect(queue[2].playNextId).toBe(firstId)
+    expect(store.playData.currentIndex).toBe(0)
+  })
+
   it('fills and searches a keyword passed from the library', async () => {
     router.currentRoute.value = {
       path: '/search',

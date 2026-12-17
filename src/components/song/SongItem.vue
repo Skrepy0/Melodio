@@ -58,14 +58,7 @@ const defaultOnMenuItemSelect = async (item: DropdownItem) => {
       )
     }
   } else if (item.value === 'next') {
-    const queue = [...appStore.getPlayQueue()]
-    const currentIndex = appStore.getPlayData().currentIndex
-    if (queue.length === 0 || currentIndex < 0) {
-      queue.push(props.song)
-    } else {
-      queue.splice(currentIndex + 1, 0, props.song)
-    }
-    appStore.setPlayQueue(queue)
+    appStore.playNext(props.song)
     toast.success(t('song.toast.next', { name: props.song.title }))
   } else if (item.value === 'delete') {
     if (props.onDelete) {
@@ -95,6 +88,7 @@ const defaultOnMenuItemSelect = async (item: DropdownItem) => {
 
       await audio.setPlaylist(
         queue.map((s) => ({
+          ...(s.playNextId ? { playNextId: s.playNextId } : {}),
           url: getAccessibleUrl(s.uri),
           title: s.title,
           artist: s.artist || 'Unknown',

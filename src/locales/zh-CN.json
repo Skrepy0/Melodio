@@ -128,7 +128,7 @@
       "repeatOne": "单曲循环",
       "shuffle": "随机播放"
     },
-    "queueHeader": "播放队列 ({count})",
+    "queueHeader": "播放队列 ({count}) · {duration}",
     "dragHint": "拖动调整顺序",
     "clearQueue": "清空",
     "clearQueueConfirm": {
@@ -143,6 +143,8 @@
     },
     "menu": {
       "play": "播放",
+      "moveUp": "上移",
+      "moveDown": "下移",
       "like": "喜欢",
       "remove": "从队列移除",
       "cancel": "取消"

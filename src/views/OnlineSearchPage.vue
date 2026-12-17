@@ -129,14 +129,7 @@ const onMenuItemClicked = async (item: DropdownItem) => {
     toast.success(t('song.toast.liked'))
   } else if (item.value === 'next') {
     const targetSong: Song = getSongFromOnlineSong(song)
-    const queue = [...appStore.getPlayQueue()]
-    const currentIndex = appStore.getPlayData().currentIndex
-    if (queue.length === 0 || currentIndex < 0) {
-      queue.push(targetSong)
-    } else {
-      queue.splice(currentIndex + 1, 0, targetSong)
-    }
-    appStore.setPlayQueue(queue)
+    appStore.playNext(targetSong)
     toast.success(t('song.toast.next', { name: targetSong.title }))
   }
 }
@@ -300,6 +293,7 @@ const onItemClick = async (song: OnlineSong) => {
   try {
     await audio.setPlaylist(
       queue.map((s) => ({
+        ...(s.playNextId ? { playNextId: s.playNextId } : {}),
         url: getAccessibleUrl(s.uri),
         title: s.title,
         artist: s.artist || 'Unknown',

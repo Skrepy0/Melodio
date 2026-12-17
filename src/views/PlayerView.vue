@@ -44,6 +44,18 @@ const playModeIcon = computed(() =>
 const playModeText = computed(() => t(`player.playMode.${playMode.value}`))
 
 const localQueue = ref<Song[]>(appStore.getPlayQueue())
+const queueDuration = computed(() => {
+  const seconds = Math.floor(
+    localQueue.value.reduce(
+      (total, song) =>
+        total + (Number.isFinite(song.duration) && song.duration > 0 ? song.duration : 0),
+      0
+    ) / 1000
+  )
+  return seconds < 3600
+    ? formatTime(seconds)
+    : `${Math.floor(seconds / 3600)}:${formatTime(seconds % 3600)}`
+})
 watch(
   () => appStore.getPlayQueue(),
   (newQueue) => {
@@ -259,9 +271,8 @@ const togglePlayMode = () => {
 const prevSong = () => appStore.prevSong()
 const nextSong = () => appStore.nextSong()
 
-const playSong = async (song: Song) => {
-  const targetIdx = localQueue.value.findIndex((s) => s.id === song.id)
-  if (targetIdx === -1) return
+const playSong = async (targetIdx: number) => {
+  if (targetIdx < 0 || targetIdx >= localQueue.value.length) return
 
   if (targetIdx === appStore.getPlayData().currentIndex) {
     appStore.togglePlay()
@@ -372,16 +383,54 @@ const shuffleQueue = () => {
 }
 
 const openDropdownId = ref<string | number | null>(null)
-const menuOptions = computed<DropdownItem[]>(() => [
+const movingQueue = ref(false)
+const menuOptions = (index: number): DropdownItem[] => [
   { icon: 'mdi:play', description: t('player.menu.play'), value: 'play' },
+  { icon: 'mdi:playlist-play', description: t('song.menu.playNext'), value: 'next' },
+  {
+    icon: 'mdi:arrow-up',
+    description: t('player.menu.moveUp'),
+    value: 'moveUp',
+    disabled: index === 0 || movingQueue.value,
+  },
+  {
+    icon: 'mdi:arrow-down',
+    description: t('player.menu.moveDown'),
+    value: 'moveDown',
+    disabled: index === localQueue.value.length - 1 || movingQueue.value,
+  },
   { icon: 'mdi:heart-outline', description: t('player.menu.like'), value: 'like' },
   { icon: 'mdi:delete', description: t('player.menu.remove'), value: 'remove' },
   { icon: 'proicons:cancel', description: t('player.menu.cancel'), value: 'cancel' },
-])
+]
 
-const onMenuItemSelect = (item: DropdownItem, song: Song) => {
+const moveQueueSong = async (index: number, direction: -1 | 1) => {
+  const target = index + direction
+  if (movingQueue.value || target < 0 || target >= localQueue.value.length) return
+  movingQueue.value = true
+  try {
+    const current = appStore.getPlayData().currentIndex
+    const queue = [...localQueue.value]
+    ;[queue[index], queue[target]] = [queue[target], queue[index]]
+    const nextCurrent = current === index ? target : current === target ? index : current
+    localQueue.value = queue
+    appStore.setPlayQueue(queue)
+    if (current >= 0 && current < queue.length) {
+      await appStore.setCurrentIndex(nextCurrent, true)
+    }
+  } finally {
+    movingQueue.value = false
+  }
+}
+
+const onMenuItemSelect = (item: DropdownItem, song: Song, index: number) => {
   if (item.value === 'play') {
-    playSong(song)
+    playSong(index)
+  } else if (item.value === 'next') {
+    appStore.playNext(song)
+    toast.success(t('song.toast.next', { name: song.title }))
+  } else if (item.value === 'moveUp' || item.value === 'moveDown') {
+    void moveQueueSong(index, item.value === 'moveUp' ? -1 : 1)
   } else if (item.value === 'like') {
     if (isInList(song.id, appStore.getLikeList().data)) {
       toast.warning(t('song.toast.alreadyLiked'))
@@ -390,7 +439,7 @@ const onMenuItemSelect = (item: DropdownItem, song: Song) => {
     appStore.mergeLikeListData([song])
     toast.success(t('player.toast.liked', { songTitle: song.title }))
   } else if (item.value === 'remove') {
-    const idx = localQueue.value.findIndex((s) => s.id === song.id)
+    const idx = index
     if (idx !== -1) {
       const newQueue = [...localQueue.value]
       newQueue.splice(idx, 1)
@@ -1155,7 +1204,7 @@ onUnmounted(() => {
     <div class="queue-container">
       <div class="queue-header">
         <span class="queue-title">{{
-          $t('player.queueHeader', { count: localQueue.length })
+          $t('player.queueHeader', { count: localQueue.length, duration: queueDuration })
         }}</span>
         <div class="queue-actions">
           <button v-if="localQueue.length > 0" class="clear-queue-btn" @click="clearQueue">
@@ -1176,7 +1225,7 @@ onUnmounted(() => {
       >
         <div
           v-for="(song, idx) in localQueue"
-          :key="song.id"
+          :key="song.playNextId || song.id"
           :class="{
             'drag-over': dragOverIndex === idx,
             'dragging-source': dragStartIndex === idx,
@@ -1185,7 +1234,7 @@ onUnmounted(() => {
           }"
           :data-index="idx"
           class="queue-item"
-          @click="playSong(song)"
+          @click="playSong(idx)"
         >
           <div class="drag-handle" style="touch-action: none" @pointerdown="startDrag($event, idx)">
             <Icon :width="18" icon="mdi:drag-vertical" />
@@ -1200,11 +1249,11 @@ onUnmounted(() => {
             :dx="-40"
             :dy="-60"
             :label="t('common.more')"
-            :options="menuOptions"
+            :options="menuOptions(idx)"
             :size="32"
             :visible="openDropdownId === song.id"
             placement="bottom-end"
-            @select="(item) => onMenuItemSelect(item, song)"
+            @select="(item) => onMenuItemSelect(item, song, idx)"
             @click.stop
           />
         </div>

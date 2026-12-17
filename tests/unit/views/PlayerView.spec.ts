@@ -4,7 +4,7 @@ import { nextTick } from 'vue'
 import PlayerView from '@/views/PlayerView.vue'
 import { useAppStore } from '@/stores/app'
 import { makeSongs } from '../helpers/factories'
-import { resetPlugins } from '../helpers/capacitor'
+import { mockMethod, resetPlugins } from '../helpers/capacitor'
 import { mountComponent } from '../helpers/mount'
 import { clearStorage, freshPinia } from '../helpers/store'
 
@@ -51,6 +51,175 @@ function seedQueue() {
 }
 
 describe('PlayerView', () => {
+  it('offers play-next and disables moves at the queue boundaries', () => {
+    seedQueue()
+    const wrapper = mountComponent(PlayerView)
+    try {
+      const menus = wrapper.findAllComponents({ name: 'DropdownButton' })
+      const first = menus[0].props('options')
+      const last = menus[2].props('options')
+      expect(first.find((item: any) => item.value === 'next')?.description).toBe('下一首播放')
+      expect(first.find((item: any) => item.value === 'moveUp')?.disabled).toBe(true)
+      expect(first.find((item: any) => item.value === 'moveDown')?.disabled).toBe(false)
+      expect(last.find((item: any) => item.value === 'moveUp')?.disabled).toBe(false)
+      expect(last.find((item: any) => item.value === 'moveDown')?.disabled).toBe(true)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('queues a song to play next from the player menu in shuffle mode', async () => {
+    const { store, songs } = seedQueue()
+    store.setShuffleBehavior('playback')
+    store.setPlayMode('shuffle')
+    const wrapper = mountComponent(PlayerView)
+    try {
+      wrapper.findAllComponents({ name: 'DropdownButton' })[2].vm.$emit('select', { value: 'next' })
+      await nextTick()
+      expect(store.getPlayQueue().map((song) => song.id)).toEqual([
+        songs[0].id,
+        songs[2].id,
+        songs[1].id,
+        songs[2].id,
+      ])
+      expect(store.getPlayQueue()[1].playNextId).toEqual(expect.any(String))
+      expect(store.playData.currentIndex).toBe(0)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it.each([
+    ['moveUp', 0],
+    ['moveDown', 2],
+  ] as const)('ignores %s beyond the queue boundary', async (value, index) => {
+    const { store, songs } = seedQueue()
+    const wrapper = mountComponent(PlayerView)
+    try {
+      wrapper.findAllComponents({ name: 'DropdownButton' })[index].vm.$emit('select', { value })
+      await nextTick()
+      expect(store.getPlayQueue()).toEqual(songs)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('removes the selected occurrence of a repeated queue song', async () => {
+    const { store, songs } = seedQueue()
+    store.setPlayQueue([songs[0], { ...songs[0], playNextId: 'insert' }, songs[1]])
+    const wrapper = mountComponent(PlayerView)
+    try {
+      wrapper
+        .findAllComponents({ name: 'DropdownButton' })[1]
+        .vm.$emit('select', { value: 'remove' })
+      await nextTick()
+      expect(store.getPlayQueue().map((song) => song.playNextId)).toEqual([undefined, undefined])
+      expect(store.getPlayQueue().map((song) => song.id)).toEqual([songs[0].id, songs[1].id])
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it.each([
+    ['moveUp', 1, 1, 0, [1, 0, 2]],
+    ['moveDown', 1, 1, 2, [0, 2, 1]],
+    ['moveDown', 0, 1, 0, [1, 0, 2]],
+    ['moveUp', 2, 1, 2, [0, 2, 1]],
+    ['moveDown', 0, 2, 2, [1, 0, 2]],
+    ['moveUp', 2, 0, 0, [0, 2, 1]],
+  ] as const)(
+    '%s on row %i preserves playing row %i',
+    async (value, row, current, expected, order) => {
+      const { store, songs } = seedQueue()
+      store.playData.currentIndex = current
+      store.setIsPlaying(true)
+      store.setMockCurrentTime(42)
+      const play = mockMethod('NativeAudio', 'playIndex')
+      const pause = mockMethod('NativeAudio', 'pause')
+      const wrapper = mountComponent(PlayerView)
+      try {
+        wrapper.findAllComponents({ name: 'DropdownButton' })[row].vm.$emit('select', { value })
+        await vi.waitFor(() => {
+          expect(store.getPlayQueue().map((song) => song.id)).toEqual(order.map((i) => songs[i].id))
+          expect(store.playData.currentIndex).toBe(expected)
+        })
+        expect(store.currentSong?.id).toBe(songs[current].id)
+        expect(store.playData.isPlaying).toBe(true)
+        expect(store.playData.mockCurrentTime).toBe(42)
+        expect(play).not.toHaveBeenCalled()
+        expect(pause).not.toHaveBeenCalled()
+      } finally {
+        wrapper.unmount()
+      }
+    }
+  )
+
+  it('moves and plays the selected occurrence of a repeated song', async () => {
+    const { store, songs } = seedQueue()
+    store.setShuffleBehavior('playback')
+    store.setPlayMode('shuffle')
+    const first = { ...songs[0], playNextId: 'first-insert' }
+    const second = { ...songs[0], playNextId: 'second-insert' }
+    store.setPlayQueue([songs[0], first, second, songs[1]])
+    store.playData.currentIndex = 2
+    const play = mockMethod('NativeAudio', 'playIndex')
+    const wrapper = mountComponent(PlayerView)
+    try {
+      wrapper
+        .findAllComponents({ name: 'DropdownButton' })[2]
+        .vm.$emit('select', { value: 'moveUp' })
+      await vi.waitFor(() => expect(store.currentSong?.playNextId).toBe('second-insert'))
+      expect(store.getPlayQueue()[1].playNextId).toBe('second-insert')
+      expect(store.playData.currentIndex).toBe(1)
+      wrapper.findAllComponents({ name: 'DropdownButton' })[2].vm.$emit('select', { value: 'play' })
+      await vi.waitFor(() =>
+        expect(play).toHaveBeenCalledWith(expect.objectContaining({ index: 2 }))
+      )
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('shows total queue duration and updates it when a song is removed', async () => {
+    seedQueue()
+    const wrapper = mountComponent(PlayerView)
+    try {
+      expect(wrapper.find('.queue-title').text()).toBe('播放队列 (3) · 06:00')
+      wrapper
+        .findAllComponents({ name: 'DropdownButton' })[1]
+        .vm.$emit('select', { value: 'remove' })
+      await nextTick()
+      expect(wrapper.find('.queue-title').text()).toBe('播放队列 (2) · 04:00')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('shows hours and ignores invalid song durations', () => {
+    const store = useAppStore()
+    const songs = makeSongs(5)
+    const durations = [3661000, 0, -1000, NaN, Infinity]
+    songs.forEach((song, index) => {
+      song.duration = durations[index]
+    })
+    store.setPlayQueue(songs)
+    const wrapper = mountComponent(PlayerView)
+    try {
+      expect(wrapper.find('.queue-title').text()).toBe('播放队列 (5) · 1:01:01')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('shows zero duration for an empty queue', () => {
+    const wrapper = mountComponent(PlayerView)
+    try {
+      expect(wrapper.find('.queue-title').text()).toBe('播放队列 (0) · 00:00')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it.each([
     ['.queue-header', 'touch'],
     ['.queue-title', 'mouse'],

@@ -128,7 +128,7 @@
       "repeatOne": "Repeat One",
       "shuffle": "Shuffle"
     },
-    "queueHeader": "Play Queue ({count})",
+    "queueHeader": "Play Queue ({count}) · {duration}",
     "dragHint": "Drag to reorder",
     "clearQueue": "Clear",
     "clearQueueConfirm": {
@@ -143,6 +143,8 @@
     },
     "menu": {
       "play": "Play",
+      "moveUp": "Move up",
+      "moveDown": "Move down",
       "like": "Like",
       "remove": "Remove from queue",
       "cancel": "Cancel"

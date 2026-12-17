@@ -37,6 +37,7 @@ const playShownSongs = async () => {
   appStore.setMockCurrentTime(0)
   await audio.setPlaylist(
     showSongsList.value.map((s) => ({
+      ...(s.playNextId ? { playNextId: s.playNextId } : {}),
       url: getAccessibleUrl(s.uri),
       title: s.title,
       artist: s.artist || 'Unknown',
@@ -216,6 +217,7 @@ const playSong = async (song: Song) => {
     const queue = appStore.getPlayQueue()
     await audio.setPlaylist(
       queue.map((s) => ({
+        ...(s.playNextId ? { playNextId: s.playNextId } : {}),
         url: getAccessibleUrl(s.uri),
         title: s.title,
         artist: s.artist || 'Unknown',

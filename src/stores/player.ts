@@ -368,6 +368,7 @@ export const usePlayerStore = defineStore('player', () => {
   async function buildNativePlaylist(queue: Song[]) {
     const allowWeb = canFetchCoverFromWeb.value
     return queue.map((s) => ({
+      ...(s.playNextId ? { playNextId: s.playNextId } : {}),
       url: getAccessibleUrl(s.uri),
       title: s.title,
       artist: s.artist || 'Unknown',
@@ -569,6 +570,7 @@ export const usePlayerStore = defineStore('player', () => {
           console.error('构建播放列表失败', error)
           if (currentVersion !== updateVersion) return
           const fallbackList = newQueue.map((s) => ({
+            ...(s.playNextId ? { playNextId: s.playNextId } : {}),
             url: s.uri,
             title: s.title,
             artist: s.artist || 'Unknown',
@@ -755,6 +757,8 @@ export const usePlayerStore = defineStore('player', () => {
     switchPromise = (async () => {
       try {
         if (playMode.value === 'shuffle') {
+          await nextTick()
+          await playlistSync
           await audio.next()
           return
         }
@@ -843,6 +847,22 @@ export const usePlayerStore = defineStore('player', () => {
     return playQueue.value
   }
 
+  function playNext(song: Song) {
+    // Each request is a separate queue occurrence, even for the current song.
+    const playNextId = Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) =>
+      n.toString(16)
+    ).join('-')
+    const entry = { ...song, playNextId }
+    const queue = [...playQueue.value]
+    const index = playData.value.currentIndex
+    if (queue.length === 0 || index < 0) {
+      queue.push(entry)
+    } else {
+      queue.splice(index + 1, 0, entry)
+    }
+    setPlayQueue(queue)
+  }
+
   function addToQueue(song: Song) {
     playQueue.value.push(song)
     savePlayQueue()
@@ -855,13 +875,13 @@ export const usePlayerStore = defineStore('player', () => {
 
   let currentIndexRequest = 0
 
-  async function setCurrentIndex(index: number) {
+  async function setCurrentIndex(index: number, afterQueueChange = false) {
     const request = ++currentIndexRequest
     const queueAtRequest = playQueue.value
     try {
       // Drag-end can arrive in the same tick as the queue reorder. Apply the
       // index only after that queue has reached native, or it selects an old row.
-      if (playMode.value === 'shuffle') {
+      if (afterQueueChange || playMode.value === 'shuffle') {
         await nextTick()
         await playlistSync
         if (request !== currentIndexRequest || queueAtRequest !== playQueue.value) return
@@ -1101,6 +1121,7 @@ export const usePlayerStore = defineStore('player', () => {
     getAllSongs,
     setPlayQueue,
     getPlayQueue,
+    playNext,
     addToQueue,
     addListToQueue,
     setCurrentIndex,

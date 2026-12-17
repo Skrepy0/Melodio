@@ -12,6 +12,7 @@ final class ShuffleNavigator {
     private List<String> entries = new ArrayList<>();
     private final Set<String> played = new HashSet<>();
     private final List<String> history = new ArrayList<>();
+    private final List<String> pending = new ArrayList<>();
     private int cursor = -1;
 
     ShuffleNavigator(Random random) {
@@ -22,6 +23,7 @@ final class ShuffleNavigator {
         entries = new ArrayList<>(keys);
         played.clear();
         history.clear();
+        pending.clear();
         cursor = -1;
         select(currentIndex);
     }
@@ -30,6 +32,7 @@ final class ShuffleNavigator {
     void sync(List<String> keys, int currentIndex) {
         entries = new ArrayList<>(keys);
         played.retainAll(keys);
+        pending.retainAll(keys);
         int retainedCursor = -1;
         List<String> retained = new ArrayList<>();
         for (int i = 0; i < history.size(); i++) {
@@ -44,9 +47,22 @@ final class ShuffleNavigator {
         select(currentIndex);
     }
 
+    /** Only newly inserted requests gain priority; metadata updates cannot replay them. */
+    void sync(List<String> keys, int currentIndex, List<String> playNextKeys) {
+        List<String> added = new ArrayList<>();
+        for (String key : playNextKeys) if (!entries.contains(key)) added.add(key);
+        sync(keys, currentIndex);
+        // Display order already puts the latest request first.
+        for (int i = added.size() - 1; i >= 0; i--) {
+            String key = added.get(i);
+            if (keys.contains(key) && !played.contains(key)) pending.add(0, key);
+        }
+    }
+
     void select(int index) {
         if (index < 0 || index >= entries.size()) return;
         String key = entries.get(index);
+        pending.remove(key);
         if (cursor >= 0 && history.get(cursor).equals(key)) return;
         while (history.size() > cursor + 1) history.remove(history.size() - 1);
         history.add(key);
@@ -56,6 +72,11 @@ final class ShuffleNavigator {
 
     int next(boolean repeat) {
         if (entries.isEmpty()) return -1;
+        if (!pending.isEmpty()) {
+            int index = entries.indexOf(pending.remove(0));
+            select(index);
+            return index;
+        }
         if (cursor + 1 < history.size()) return entries.indexOf(history.get(++cursor));
         List<String> candidates = new ArrayList<>();
         for (String key : entries) if (!played.contains(key)) candidates.add(key);

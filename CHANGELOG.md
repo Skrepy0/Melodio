@@ -5,6 +5,10 @@ Move completed entries from Unreleased into a version section before tagging.
 
 ## [Unreleased]
 
+- Add "Play next", "Move up", and "Move down" to each song's playback queue menu, keeping the current track and playback position when moving songs.
+- Show the total duration beside the playback queue song count.
+- Fix "Play next" being ignored in shuffle playback, including consecutive requests, duplicate songs, and queue reordering.
+- Fix playback queue actions selecting the wrong occurrence of a repeated song.
 - Render update release notes as Markdown while blocking active HTML and remote images.
 - Check for app updates through public GitHub Release assets without using the GitHub API.
 - Cache validated update checks and respect rate-limit retry deadlines; do not report every HTTP 403 as excessive requests.

@@ -109,6 +109,8 @@ export interface DownloadTaskResult {
 }
 
 export interface Song {
+  /** Unique queue occurrence created by a "play next" request. */
+  playNextId?: string
   /** LRC text or an HTTP(S) URL supplied by the online source. */
   lyric?: string | null
   id: string
