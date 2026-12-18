@@ -71,6 +71,15 @@ describe('getAccessibleUrl', () => {
   })
 })
 
+describe('parseSearchError', () => {
+  it('parses a stable backend error code without requiring the full response body', () => {
+    expect(parseSearchError(new Error('Request failed with code: 400\nError code: 1001'))).toEqual({
+      code: 400,
+      body: { code: 1001 },
+    })
+  })
+})
+
 describe('checkPlayableUrl', () => {
   it('returns false for empty input', async () => {
     expect(await checkPlayableUrl('')).toBe(false)

@@ -33,10 +33,11 @@ import okhttp3.Request;
 public class MusicSignerPlugin extends Plugin {
 
     private static final String TAG = "MusicSignerPlugin";
-    private static final String backendUrl = "https://api-melodio.skrepy.dpdns.org";
     private static volatile boolean webViewDestroyed = false;
     private static volatile MusicSignerPlugin instance = null;
     private volatile okhttp3.Call currentCall = null;
+    private volatile String currentRequestId = null;
+    private SearchCredentialStore credentialStore;
 
     /**
      * Called from MainActivity.onRenderProcessGone to stop all native-to-JS
@@ -55,6 +56,7 @@ public class MusicSignerPlugin extends Plugin {
         Log.d(TAG, "MusicSigner loaded");
         instance = this;
         webViewDestroyed = false;
+        credentialStore = new SearchCredentialStore(getContext());
     }
 
     private void cancelCurrentCall() {
@@ -71,8 +73,11 @@ public class MusicSignerPlugin extends Plugin {
             currentCall = null;
         }
 
-        String secretKey = BuildConfig.API_SECRET;
-
+        final String requestId = pluginCall.getString("requestId");
+        if (requestId == null || requestId.isEmpty()) {
+            pluginCall.reject("Missing requestId");
+            return;
+        }
         String keyword = pluginCall.getString("keyword");
         if (keyword == null || keyword.isEmpty()) {
             pluginCall.reject("Missing keyword");
@@ -95,15 +100,28 @@ public class MusicSignerPlugin extends Plugin {
 
         long timestamp = System.currentTimeMillis() / 1000;
         String nonce = "cap_" + System.currentTimeMillis() + "_" + (int) (Math.random() * 10000);
-        String path = "/api/v1/music/search_stream";
         String method = "GET";
         int totalTimeOut = Objects.requireNonNull(pluginCall.getInt("totalTimeOut", 30));
         MusicSearchQuery query = new MusicSearchQuery(keyword, limit, totalTimeOut, clients);
-        String signStr = method + "&" + path + "&" + query.canonical() + "&" + timestamp + "&" + nonce;
-        String signature = hmacSha256(secretKey, signStr);
+        MusicSearchTarget.Target target;
+        try {
+            String mode = pluginCall.getString("mode", "official");
+            target = MusicSearchTarget.resolve(
+                    mode,
+                    pluginCall.getObject("custom"),
+                    BuildConfig.API_SECRET,
+                    credentialStore::readSecret
+            );
+        } catch (Exception error) {
+            pluginCall.reject(error.getMessage() == null ? "Invalid search backend configuration" : error.getMessage());
+            return;
+        }
+        String signStr = method + "&" + MusicSearchTarget.SEARCH_PATH + "&"
+                + query.canonical() + "&" + timestamp + "&" + nonce;
+        String signature = hmacSha256(target.secret, signStr);
 
         Request request = new Request.Builder()
-                .url(query.url(backendUrl + path))
+                .url(query.url(target.endpoint.toString()))
                 .addHeader("X-Timestamp", String.valueOf(timestamp))
                 .addHeader("X-Nonce", nonce)
                 .addHeader("X-Signature", signature)
@@ -111,6 +129,7 @@ public class MusicSignerPlugin extends Plugin {
         int eachSongTimeOut = Objects.requireNonNull(pluginCall.getInt("eachSongTimeOut", 10));
         int timeOut = Math.min(eachSongTimeOut * clients.size() * limit, 300);
         OkHttpClient client = new OkHttpClient.Builder()
+                .callTimeout(totalTimeOut, TimeUnit.SECONDS)
                 .connectTimeout(timeOut, TimeUnit.SECONDS)
                 .readTimeout(timeOut, TimeUnit.SECONDS)
                 .writeTimeout(30, TimeUnit.SECONDS)
@@ -118,12 +137,14 @@ public class MusicSignerPlugin extends Plugin {
 
         final okhttp3.Call call = client.newCall(request);
         currentCall = call;
+        currentRequestId = requestId;
 
         call.enqueue(new okhttp3.Callback() {
             @Override
             public void onFailure(@NonNull okhttp3.Call okCall, @NonNull IOException e) {
                 if (okCall.isCanceled()) {
                     Log.d(TAG, "Search request cancelled");
+                    resolveSearch(pluginCall, requestId, "cancelled");
                     return;
                 }
                 Log.e(TAG, "SSE request failed", e);
@@ -134,6 +155,8 @@ public class MusicSignerPlugin extends Plugin {
             public void onResponse(@NonNull okhttp3.Call okCall, @NonNull okhttp3.Response response) {
                 if (okCall.isCanceled()) {
                     Log.d(TAG, "Response ignored due to cancellation");
+                    response.close();
+                    resolveSearch(pluginCall, requestId, "cancelled");
                     return;
                 }
 
@@ -151,8 +174,9 @@ public class MusicSignerPlugin extends Plugin {
                         } catch (Exception e) {
                             errorBody = "Unable to read error body: " + e.getMessage();
                         }
-                        Log.e(TAG, "Request failed with code: " + response.code() + ", body: " + errorBody);
-                        pluginCall.reject("Request failed with code: " + response.code() + "\nBody: " + errorBody);
+                        String sanitizedError = sanitizeHttpError(response.code(), errorBody);
+                        Log.e(TAG, sanitizedError);
+                        pluginCall.reject(sanitizedError);
                         return;
                     }
 
@@ -166,6 +190,11 @@ public class MusicSignerPlugin extends Plugin {
                                 new java.io.InputStreamReader(body.byteStream(), StandardCharsets.UTF_8));
                         String line;
                         while ((line = reader.readLine()) != null) {
+                            if (okCall.isCanceled()) {
+                                resolveSearch(pluginCall, requestId, "cancelled");
+                                resolved = true;
+                                break;
+                            }
                             if (line.startsWith("data: ")) {
                                 String jsonData = line.substring(6).trim();
                                 if (jsonData.isEmpty()) continue;
@@ -179,13 +208,12 @@ public class MusicSignerPlugin extends Plugin {
                                             continue;
                                         }
                                         JSObject partialResult = new JSObject();
+                                        partialResult.put("requestId", requestId);
                                         partialResult.put("source", eventJson.getString("source"));
                                         partialResult.put("items", eventJson.getJSONArray("items"));
                                         notifyListeners("searchPartial", partialResult);
                                     } else if ("done".equals(status)) {
-                                        JSObject doneResult = new JSObject();
-                                        doneResult.put("status", "done");
-                                        pluginCall.resolve(doneResult);
+                                        resolveSearch(pluginCall, requestId, "done");
                                         resolved = true;
                                         break;
                                     }
@@ -196,15 +224,14 @@ public class MusicSignerPlugin extends Plugin {
                         }
 
                         if (!resolved) {
-                            JSObject doneResult = new JSObject();
-                            doneResult.put("status", "done");
-                            pluginCall.resolve(doneResult);
+                            pluginCall.reject("Stream ended without a done event");
                             resolved = true;
                         }
                     } catch (Exception e) {
                         Log.e(TAG, "Error reading SSE stream", e);
                         if (!resolved) {
-                            pluginCall.reject("Stream error: " + e.getMessage());
+                            if (okCall.isCanceled()) resolveSearch(pluginCall, requestId, "cancelled");
+                            else pluginCall.reject("Stream error: " + e.getMessage());
                             resolved = true;
                         }
                     }
@@ -223,7 +250,9 @@ public class MusicSignerPlugin extends Plugin {
 
     @PluginMethod
     public void cancelSearch(PluginCall pluginCall) {
-        if (currentCall != null && !currentCall.isCanceled()) {
+        String requestId = pluginCall.getString("requestId");
+        if (requestId != null && requestId.equals(currentRequestId)
+                && currentCall != null && !currentCall.isCanceled()) {
             currentCall.cancel();
             currentCall = null;
             Log.d(TAG, "Search cancelled by user");
@@ -231,11 +260,21 @@ public class MusicSignerPlugin extends Plugin {
         pluginCall.resolve();
     }
 
+    private void resolveSearch(PluginCall pluginCall, String requestId, String status) {
+        Bridge bridge = getBridge();
+        if (webViewDestroyed || (bridge != null && bridge.isRendererDestroyed)) return;
+        JSObject result = new JSObject();
+        result.put("requestId", requestId);
+        result.put("status", status);
+        pluginCall.resolve(result);
+    }
+
     @Override
     protected void handleOnDestroy() {
         Log.d(TAG, "MusicSigner destroyed");
         cancelCurrentCall();
         instance = null;
+        credentialStore = null;
     }
 
     private String hmacSha256(String key, String data) {
@@ -252,6 +291,30 @@ public class MusicSignerPlugin extends Plugin {
         } catch (Exception e) {
             throw new RuntimeException("HMAC error", e);
         }
+    }
+
+    static String sanitizeHttpError(int statusCode, String responseBody) {
+        StringBuilder message = new StringBuilder("Request failed with code: ")
+                .append(statusCode);
+        if (responseBody == null || responseBody.isEmpty()) {
+            return message.toString();
+        }
+
+        try {
+            JSONObject payload = new JSONObject(responseBody);
+            if (payload.has("code") && !payload.isNull("code")) {
+                Object code = payload.get("code");
+                if (code instanceof Number) {
+                    message.append("\nError code: ").append(((Number) code).intValue());
+                }
+            }
+            if ("Invalid signature".equals(payload.optString("detail"))) {
+                message.append("\nInvalid signature");
+            }
+        } catch (JSONException ignored) {
+            // Keep only the HTTP status when the response is not a known JSON error.
+        }
+        return message.toString();
     }
 
 

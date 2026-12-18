@@ -12,6 +12,8 @@ Move completed entries from Unreleased into a version section before tagging.
 - Render update release notes as Markdown while blocking active HTML and remote images.
 - Check for app updates through public GitHub Release assets without using the GitHub API.
 - Cache validated update checks and respect rate-limit retry deadlines; do not report every HTTP 403 as excessive requests.
+- Add default Android embedded search (Migu only), alongside official and custom backend options.
+- Secure custom backend secrets and improve search cancellation, partial results, and error handling.
 
 ## [0.1.3] - 2026-12-16
 

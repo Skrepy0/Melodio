@@ -14,8 +14,10 @@ import androidx.core.view.WindowCompat;
 
 import com.getcapacitor.BridgeActivity;
 import com.skrepy.melodio.plugins.DownloaderPlugin;
+import com.skrepy.melodio.plugins.EmbeddedPythonPlugin;
 import com.skrepy.melodio.plugins.AppUpdaterPlugin;
 import com.skrepy.melodio.plugins.MusicSignerPlugin;
+import com.skrepy.melodio.plugins.SearchCredentialsPlugin;
 import com.skrepy.melodio.plugins.NativeAudioPlugin;
 import com.skrepy.melodio.plugins.SystemBarPlugin;
 
@@ -116,7 +118,9 @@ public class MainActivity extends BridgeActivity {
         this.registerPlugin(NativeAudioPlugin.class);
         this.registerPlugin(SystemBarPlugin.class);
         this.registerPlugin(MusicSignerPlugin.class);
+        this.registerPlugin(SearchCredentialsPlugin.class);
         this.registerPlugin(DownloaderPlugin.class);
+        this.registerPlugin(EmbeddedPythonPlugin.class);
         this.registerPlugin(AppUpdaterPlugin.class);
         super.load();
         // Older WebViews may report zero CSS safe-area insets. Let the system

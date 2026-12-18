@@ -10,6 +10,8 @@ import LibrarySettingsPage from '@/views/settings/LibrarySettingsPage.vue'
 import MusicClientSettingsPage from '@/views/settings/MusicClientSettingsPage.vue'
 import DataSettingsPage from '@/views/settings/DataSettingsPage.vue'
 import AppearanceSettingsPage from '@/views/settings/AppearanceSettingsPage.vue'
+import SearchModeSettingsPage from '@/views/settings/SearchModeSettingsPage.vue'
+import SearchBackendSettingsPage from '@/views/settings/SearchBackendSettingsPage.vue'
 import FunctionSwitch from '@/components/settings/FunctionSwitch.vue'
 import MusicClientConfig from '@/components/settings/MusicClientConfig.vue'
 import HorizontalSelect from '@/components/HorizontalSelect.vue'
@@ -22,6 +24,7 @@ import { resetPlugins, mockMethod } from '../helpers/capacitor'
 import { mountComponent } from '../helpers/mount'
 import { i18n } from '@/i18n'
 import { clearStorage, freshPinia } from '../helpers/store'
+import { getSearchMode, setSearchMode } from '@/services/search/provider'
 
 const { actionSheet, actionSheetCreate, router } = vi.hoisted(() => {
   const sheet = {
@@ -291,11 +294,140 @@ describe('LibrarySettingsPage', () => {
     expect(router.push).toHaveBeenCalledWith('/settings/library/music-sources')
   })
 
+  it('navigates to the search mode page', async () => {
+    const wrapper = mountPage(LibrarySettingsPage)
+    await nextTick()
+    link(wrapper, t('settings.online_search.search_mode.title')).props('click')()
+    expect(router.push).toHaveBeenCalledWith('/settings/library/search-mode')
+  })
+
   it('goes back', async () => {
     const wrapper = mountPage(LibrarySettingsPage)
     await nextTick()
     wrapper.findComponent(PageTitle).props('goBack')()
     expect(router.back).toHaveBeenCalled()
+  })
+})
+
+describe('SearchModeSettingsPage', () => {
+  it('defaults to embedded search and persists the selected mode', async () => {
+    const wrapper = mountPage(SearchModeSettingsPage)
+    expect(getSearchMode()).toBe('embedded')
+    expect((wrapper.find('input[value="embedded"]').element as HTMLInputElement).checked).toBe(true)
+
+    await wrapper.find('input[value="official"]').setValue(true)
+    await nextTick()
+
+    expect(getSearchMode()).toBe('official')
+    expect(localStorage.getItem('searchMode')).toBe('official')
+  })
+
+  it('loads an explicitly saved mode', async () => {
+    setSearchMode('official')
+    const wrapper = mountPage(SearchModeSettingsPage)
+    expect((wrapper.find('input[value="official"]').element as HTMLInputElement).checked).toBe(true)
+  })
+
+  it('keeps custom disabled until a valid backend config exists', async () => {
+    const wrapper = mountPage(SearchModeSettingsPage)
+    expect(wrapper.find('input[value="custom"]').attributes('disabled')).toBeDefined()
+
+    wrapper.findAllComponents(SettingsPageLink).at(-1)!.props('click')()
+    expect(router.push).toHaveBeenCalledWith('/settings/library/custom-backend')
+
+    localStorage.setItem(
+      'searchCustomConfig',
+      JSON.stringify({
+        schemaVersion: 1,
+        mode: 'custom',
+        custom: {
+          adapterId: 'melodio-v1',
+          baseUrl: 'https://example.test',
+          secretRef: 'custom-search-secret-v1',
+          allowInsecureHttp: false,
+        },
+      })
+    )
+    const configured = mountPage(SearchModeSettingsPage)
+    expect(configured.find('input[value="custom"]').attributes('disabled')).toBeUndefined()
+    await configured.find('input[value="custom"]').setValue(true)
+    expect(getSearchMode()).toBe('custom')
+  })
+})
+
+describe('SearchBackendSettingsPage', () => {
+  it('saves the endpoint and secret through the native credential store', async () => {
+    const save = mockMethod('SearchCredentials', 'saveCustomSecret', async () => ({
+      secretRef: 'custom-search-secret-v1',
+    }))
+    const wrapper = mountPage(SearchBackendSettingsPage)
+    const inputs = wrapper.findAll('input')
+    await inputs[0].setValue('https://search.example.test/')
+    await inputs[1].setValue('backend-secret')
+    await wrapper.find('[data-testid="save-custom-search"]').trigger('click')
+
+    await vi.waitFor(() => expect(save).toHaveBeenCalledWith({ secret: 'backend-secret' }))
+    await nextTick()
+    expect(JSON.parse(localStorage.getItem('searchCustomConfig')!)).toMatchObject({
+      custom: {
+        baseUrl: 'https://search.example.test',
+        secretRef: 'custom-search-secret-v1',
+      },
+    })
+    expect(localStorage.getItem('searchCustomConfig')).not.toContain('backend-secret')
+  })
+
+  it('preserves a configured secret when saving a URL change with a blank secret', async () => {
+    localStorage.setItem(
+      'searchCustomConfig',
+      JSON.stringify({
+        schemaVersion: 1,
+        mode: 'custom',
+        custom: {
+          adapterId: 'melodio-v1',
+          baseUrl: 'https://old.example.test',
+          secretRef: 'custom-search-secret-v1',
+          allowInsecureHttp: false,
+        },
+      })
+    )
+    const save = mockMethod('SearchCredentials', 'saveCustomSecret')
+    const wrapper = mountPage(SearchBackendSettingsPage)
+    const inputs = wrapper.findAll('input')
+    await inputs[0].setValue('https://new.example.test')
+    await inputs[1].setValue('')
+    await wrapper.find('[data-testid="save-custom-search"]').trigger('click')
+
+    await vi.waitFor(() =>
+      expect(JSON.parse(localStorage.getItem('searchCustomConfig')!)).toMatchObject({
+        custom: { baseUrl: 'https://new.example.test' },
+      })
+    )
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('clears the native secret and local configuration', async () => {
+    localStorage.setItem(
+      'searchCustomConfig',
+      JSON.stringify({
+        schemaVersion: 1,
+        mode: 'custom',
+        custom: {
+          adapterId: 'melodio-v1',
+          baseUrl: 'https://example.test',
+          secretRef: 'custom-search-secret-v1',
+          allowInsecureHttp: false,
+        },
+      })
+    )
+    const clear = mockMethod('SearchCredentials', 'clearSecret', async () => undefined)
+    const wrapper = mountPage(SearchBackendSettingsPage)
+    await wrapper.find('[data-testid="clear-custom-search"]').trigger('click')
+
+    await vi.waitFor(() =>
+      expect(clear).toHaveBeenCalledWith({ secretRef: 'custom-search-secret-v1' })
+    )
+    expect(localStorage.getItem('searchCustomConfig')).toBeNull()
   })
 })
 

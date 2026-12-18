@@ -363,6 +363,11 @@ export function parseSearchError(e: any): { code: number; body: any } {
       } catch {
         result.body = rawBody
       }
+    } else {
+      const stableCodeMatch = errorMessage.match(/(?:^|\n)Error code:\s*(\d+)/)
+      if (stableCodeMatch) {
+        result.body = { code: parseInt(stableCodeMatch[1], 10) }
+      }
     }
   }
 

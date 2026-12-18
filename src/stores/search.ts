@@ -1,10 +1,14 @@
 import { OnlineSong } from '@/utils/interface'
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { onScopeDispose, ref } from 'vue'
+import type { PluginListenerHandle } from '@capacitor/core'
+import { createSearchSession, type SearchOutcome } from '@/services/search/session'
+import { getSearchProviderSelection, type SearchProvider } from '@/services/search/provider'
+import type { SearchMode } from '@/services/search/session'
 
 import { parseSearchError } from '@/utils/functions'
 
-import { MusicSigner } from './native'
+let requestSequence = 0
 
 export const useSearchStore = defineStore('search', () => {
   // 搜索
@@ -21,15 +25,17 @@ export const useSearchStore = defineStore('search', () => {
 
   const hasSearched = ref(false)
 
-  let partialListener: any = null
-
-  let doneListener: any = null
-
-  let searchPromise: Promise<any> | null = null
+  const searchOutcome = ref<SearchOutcome | null>(null)
+  let active: { requestId: string; cancel: () => void } | null = null
 
   const addUniqueSongs = (newSongs: OnlineSong[]) => {
-    const existingIds = new Set(searchResults.value.map((s) => s.identifier))
-    const toAdd = newSongs.filter((s) => !existingIds.has(s.identifier))
+    const key = (song: OnlineSong) => JSON.stringify([song.source, song.identifier])
+    const existingIds = new Set(searchResults.value.map(key))
+    const toAdd = newSongs.filter((song) => {
+      if (existingIds.has(key(song))) return false
+      existingIds.add(key(song))
+      return true
+    })
     if (toAdd.length) {
       searchResults.value = [...searchResults.value, ...toAdd]
     }
@@ -58,16 +64,9 @@ export const useSearchStore = defineStore('search', () => {
   }
 
   const cleanupSearch = () => {
-    if (partialListener) {
-      partialListener.remove()
-      partialListener = null
-    }
-    if (doneListener) {
-      doneListener.remove()
-      doneListener = null
-    }
-    searchPromise = null
+    active?.cancel()
   }
+  onScopeDispose(cleanupSearch)
 
   const search = async (
     keyword: string,
@@ -80,31 +79,104 @@ export const useSearchStore = defineStore('search', () => {
     // 如果已有搜索进行中，先取消
     cleanupSearch()
 
+    const requestId = `${Date.now()}-${++requestSequence}`
+    const frozenClients = [...new Set(clients)]
+    const session = createSearchSession(requestId, frozenClients)
+    const listeners: PluginListenerHandle[] = []
+    let stop!: (reason: 'cancelled' | 'timed-out') => void
+    const stopped = new Promise<'cancelled' | 'timed-out'>((resolve) => {
+      stop = resolve
+    })
+    let provider: SearchProvider | null = null
+    let providerMode: SearchMode | null = null
+    const cancelNative = () => {
+      if (!provider) return
+      void provider.cancelSearch({ requestId }).catch(() => {})
+    }
+    const finish = (
+      reason: 'completed' | 'failed' | 'cancelled' | 'timed-out',
+      pendingState?: 'succeeded' | 'empty' | 'skipped'
+    ) => {
+      const terminal = session.finish(reason, pendingState)
+      if (active?.requestId === requestId) {
+        searchOutcome.value = terminal.outcome
+        isLoading.value = false
+        active = null
+      }
+      clearTimeout(timer)
+      listeners.splice(0).forEach((handle) => {
+        void handle.remove().catch(() => {})
+      })
+      return terminal
+    }
+    active = {
+      requestId,
+      cancel: () => {
+        finish('cancelled')
+        stop('cancelled')
+        cancelNative()
+      },
+    }
+    const timer = setTimeout(() => {
+      if (active?.requestId !== requestId) return
+      finish('timed-out')
+      searchError.value = t('search.error.network.timeout')
+      stop('timed-out')
+      cancelNative()
+    }, totalTimeOut * 1000)
+
     // 重置状态
     searchResults.value = []
     searchError.value = null
+    searchOutcome.value = null
     isLoading.value = true
     hasSearched.value = true
     pushSearchHistory(keyword)
 
     try {
-      partialListener = await MusicSigner.addListener('searchPartial', (data: any) => {
-        const newSongs = data.items || []
-        addUniqueSongs(newSongs)
+      const selection = getSearchProviderSelection()
+      provider = selection.provider
+      providerMode = selection.mode
+      const listener = await provider.addListener('searchPartial', (data) => {
+        if (active?.requestId !== requestId || data.requestId !== requestId) return
+        session.add(data.requestId, data.source, Array.isArray(data.items) ? data.items : [])
+        searchResults.value = [...session.items]
       })
-      doneListener = await MusicSigner.addListener('searchDone', () => {
-        // 完成搜索
-      })
+      if (active?.requestId !== requestId) {
+        await listener.remove()
+        return
+      }
+      listeners.push(listener)
 
-      searchPromise = MusicSigner.search({
+      const requestOptions = {
+        requestId,
         keyword,
-        clients,
+        clients: frozenClients,
         limit,
         eachSongTimeOut,
         totalTimeOut,
-      })
-      await searchPromise
+        ...(selection.mode === 'custom' ? { mode: selection.mode, custom: selection.custom } : {}),
+      }
+      const result = await Promise.race([
+        provider
+          .search(requestOptions)
+          .then((result) =>
+            result?.status === 'cancelled' ? ('cancelled' as const) : ('completed' as const)
+          ),
+        stopped,
+      ])
+      finish(
+        result,
+        result === 'completed'
+          ? providerMode === 'embedded'
+            ? session.items.length
+              ? 'succeeded'
+              : 'empty'
+            : 'skipped'
+          : undefined
+      )
     } catch (e: any) {
+      if (active?.requestId !== requestId) return
       const parsedError = parseSearchError(e)
       const errorMsg = e?.message || String(e)
 
@@ -112,7 +184,8 @@ export const useSearchStore = defineStore('search', () => {
         if (errorMsg.includes('Missing keyword')) {
           searchError.value = t('search.error.no_keyword')
         } else if (errorMsg.includes('stream was reset: CANCEL')) {
-          // ignore 请求被正常取消
+          finish('cancelled')
+          return
         } else {
           searchError.value = t('search.error.network.no_network') + `\n${e.toString()}`
         }
@@ -140,10 +213,14 @@ export const useSearchStore = defineStore('search', () => {
         searchError.value = t('search.error.unknown') + `\n${e.toString()}`
       }
       console.error(e)
-      searchResults.value = []
+      finish('failed')
     } finally {
-      isLoading.value = false
-      cleanupSearch()
+      if (active?.requestId === requestId) {
+        finish(
+          'completed',
+          providerMode === 'embedded' ? (session.items.length ? 'succeeded' : 'empty') : 'skipped'
+        )
+      }
     }
   }
 
@@ -172,6 +249,7 @@ export const useSearchStore = defineStore('search', () => {
     searchHistory,
     isLoading,
     searchError,
+    searchOutcome,
     hasSearched,
     addUniqueSongs,
     pushSearchHistory,

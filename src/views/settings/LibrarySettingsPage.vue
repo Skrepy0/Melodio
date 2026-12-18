@@ -34,6 +34,9 @@ const goBack = () => {
 const goToMusicClientSettings = () => {
   router.push('/settings/library/music-sources')
 }
+const goToSearchModeSettings = () => {
+  router.push('/settings/library/search-mode')
+}
 
 const checked = (event: Event) => (event.target as HTMLInputElement).checked
 </script>
@@ -67,6 +70,12 @@ const checked = (event: Event) => (event.target as HTMLInputElement).checked
         </section>
         <section class="settings-group">
           <h2 class="group-title">{{ $t('settings.sections.onlineSearch') }}</h2>
+          <SettingsPageLink
+            :click="goToSearchModeSettings"
+            :desc="$t('settings.online_search.search_mode.desc')"
+            :title="$t('settings.online_search.search_mode.title')"
+            icon="mdi:swap-horizontal"
+          />
           <SettingsPageLink
             :click="goToMusicClientSettings"
             :desc="$t('settings.online_search.music_client.desc')"

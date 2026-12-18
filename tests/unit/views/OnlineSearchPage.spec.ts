@@ -6,6 +6,7 @@ import OnlineSongItemSelectable from '@/components/song/OnlineSongItemSelectable
 import SearchBox from '@/components/SearchBox.vue'
 import NowPlayingBar from '@/components/NowPlayingBar.vue'
 import { useAppStore } from '@/stores/app'
+import { useSearchStore } from '@/stores/search'
 import { makeOnlineSong, makeSongs } from '../helpers/factories'
 import { resetPlugins } from '../helpers/capacitor'
 import { mountComponent } from '../helpers/mount'
@@ -148,6 +149,22 @@ describe('OnlineSearchPage', () => {
     expect(wrapper.findAllComponents(OnlineSongItemSelectable)).toHaveLength(2)
   })
 
+  it('targets the correct source when two rows share an identifier', async () => {
+    const { songs } = seedResults([
+      makeOnlineSong({ source: 'a', identifier: 'same' }),
+      makeOnlineSong({ source: 'b', identifier: 'same' }),
+    ])
+    const wrapper = mountPage()
+    await nextTick()
+    await selectMenu(wrapper, 1, 'detail')
+    expect(showSongInfo).toHaveBeenCalledWith(songs[1])
+    const rows = wrapper.findAllComponents(OnlineSongItemSelectable)
+    rows[1].vm.$emit('long-press', 'b:same')
+    await nextTick()
+    expect(rows[0].props('selected')).toBe(false)
+    expect(rows[1].props('selected')).toBe(true)
+  })
+
   it('shows the empty state after a search with no results', async () => {
     const store = useAppStore()
     store.hasSearched = true
@@ -164,6 +181,23 @@ describe('OnlineSearchPage', () => {
     const wrapper = mountPage()
     await nextTick()
     expect(wrapper.find('.status-placeholder.error').text()).toContain('boom')
+  })
+
+  it('keeps partial songs visible alongside a transport error', async () => {
+    const { store } = seedResults()
+    store.searchError = 'Connection interrupted'
+    const wrapper = mountPage()
+    await nextTick()
+    expect(wrapper.find('.status-placeholder.error').text()).toContain('Connection interrupted')
+    expect(wrapper.findAllComponents(OnlineSongItemSelectable)).toHaveLength(2)
+  })
+
+  it('shows a global partial status when a remote backend cannot report source completion', async () => {
+    seedResults()
+    useSearchStore().searchOutcome = 'partial'
+    const wrapper = mountPage()
+    await nextTick()
+    expect(wrapper.find('.status-placeholder.partial').exists()).toBe(true)
   })
 
   it('shows the loading indicator', async () => {

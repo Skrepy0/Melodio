@@ -4,7 +4,7 @@ import { useAppStore } from '@/stores/app'
 import { usePlayerStore } from '@/stores/player'
 import type { DownloadTaskSnapshot } from '@/utils/interface'
 import { emitNative, mockMethod, resetPlugins } from '../helpers/capacitor'
-import { makePlaylist, makeSong, makeSongs } from '../helpers/factories'
+import { makeOnlineSong, makePlaylist, makeSong, makeSongs } from '../helpers/factories'
 import { clearStorage, freshPinia } from '../helpers/store'
 import { getDominantColor } from '@/utils/dominantColor'
 
@@ -1125,23 +1125,35 @@ describe('search history', () => {
 describe('search', () => {
   const t = (key: string, params?: any) => (params ? `${key}:${JSON.stringify(params)}` : key)
 
+  beforeEach(() => {
+    localStorage.setItem('searchMode', 'official')
+  })
+
   it('streams partial results and completes', async () => {
-    const search = mockMethod('MusicSigner', 'search', () => Promise.resolve())
+    const source = 'KugouMusicClient'
+    const search = mockMethod('MusicSigner', 'search', ({ requestId }) => {
+      for (const ids of [
+        ['1', '2'],
+        ['2', '3'],
+      ]) {
+        emitNative('MusicSigner', 'searchPartial', {
+          requestId,
+          source,
+          items: ids.map((identifier) => makeOnlineSong({ source, identifier })),
+        })
+      }
+      return Promise.resolve({ requestId, status: 'done' })
+    })
     const store = useAppStore()
 
     const pending = store.search('hello', ['KugouMusicClient'], 10, 5, 30, t)
     await Promise.resolve()
     await Promise.resolve()
 
-    emitNative('MusicSigner', 'searchPartial', {
-      items: [{ identifier: '1' }, { identifier: '2' }],
-    })
-    emitNative('MusicSigner', 'searchPartial', {
-      items: [{ identifier: '2' }, { identifier: '3' }],
-    })
     await pending
 
     expect(search).toHaveBeenCalledWith({
+      requestId: expect.any(String),
       keyword: 'hello',
       clients: ['KugouMusicClient'],
       limit: 10,

@@ -13,10 +13,12 @@ interface OnlineSongItemSelectableProps {
   showOperations?: boolean
   operations: DropdownItem[]
   onMenuItemSelect: (item: DropdownItem) => void
+  selectionKey?: string
 }
 const props = withDefaults(defineProps<OnlineSongItemSelectableProps>(), {
   showOperations: true,
 })
+const selectionKey = computed(() => props.selectionKey ?? props.song.identifier)
 
 const emit = defineEmits<{
   (e: 'long-press', songId: string): void
@@ -43,7 +45,7 @@ const onTouchStart = () => {
   clearTimer()
   longPressTimer = setTimeout(() => {
     isLongPressed.value = true
-    emit('long-press', props.song.identifier)
+    emit('long-press', selectionKey.value)
   }, 500)
 }
 
@@ -62,7 +64,7 @@ const onMouseDown = () => {
   clearTimer()
   longPressTimer = setTimeout(() => {
     isLongPressed.value = true
-    emit('long-press', props.song.identifier)
+    emit('long-press', selectionKey.value)
   }, 500)
 }
 
@@ -89,7 +91,7 @@ const onSongClick = (song: OnlineSong) => {
 }
 
 const toggleSelect = () => {
-  emit('toggle-select', props.song.identifier)
+  emit('toggle-select', selectionKey.value)
 }
 </script>
 

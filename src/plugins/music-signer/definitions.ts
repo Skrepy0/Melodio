@@ -1,20 +1,35 @@
 import { OnlineSong } from '@/utils/interface'
 import { PluginListenerHandle } from '@capacitor/core'
 
+export type RemoteSearchMode = 'official' | 'custom'
+
+export interface CustomSearchRequestConfig {
+  adapterId: 'melodio-v1'
+  baseUrl: string
+  secretRef: string
+  allowInsecureHttp: boolean
+}
+
+export interface MusicSearchOptions {
+  requestId: string
+  keyword: string
+  clients: string[]
+  limit: number
+  eachSongTimeOut: number
+  totalTimeOut?: number
+  mode?: RemoteSearchMode
+  custom?: CustomSearchRequestConfig
+}
+
 export interface PartialResult {
+  requestId: string
   source: string
   items: OnlineSong[]
 }
 
 export interface MusicSignerPlugin {
-  search(options: {
-    keyword: string
-    clients: string[]
-    limit: number
-    eachSongTimeOut: number
-    totalTimeOut?: number
-  }): Promise<{ items: OnlineSong[]; total: number }>
-  cancelSearch(): Promise<void>
+  search(options: MusicSearchOptions): Promise<{ status: 'done' | 'cancelled'; requestId: string }>
+  cancelSearch(options: { requestId: string }): Promise<void>
   /**
    * 添加事件监听器。
    * @param eventName - 事件名称，支持 'searchPartial' 和 'searchDone'

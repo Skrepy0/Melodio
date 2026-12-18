@@ -34,6 +34,21 @@ build
 .claude/*
 .dsh/*
 superpowers
+docs/spec/
+
+# Python tooling and runtime output
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.venv/
+venv/
+env/
+ENV/
+*.egg-info/
+musicdl_outputs/
+
 # Local environment overrides
 .env.local
 .env.*.local

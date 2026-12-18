@@ -15,6 +15,8 @@ const PlaybackSettingsPage = () => import('@/views/settings/PlaybackSettingsPage
 const DataSettingsPage = () => import('@/views/settings/DataSettingsPage.vue')
 const LibrarySettingsPage = () => import('@/views/settings/LibrarySettingsPage.vue')
 const MusicClientSettingsPage = () => import('@/views/settings/MusicClientSettingsPage.vue')
+const SearchModeSettingsPage = () => import('@/views/settings/SearchModeSettingsPage.vue')
+const SearchBackendSettingsPage = () => import('@/views/settings/SearchBackendSettingsPage.vue')
 const OnlineSearchPage = () => import('@/views/OnlineSearchPage.vue')
 const DownloadManagerPage = () => import('@/views/DownloadManagerPage.vue')
 
@@ -43,6 +45,16 @@ const routes: Array<RouteRecordRaw> = [
     component: MusicClientSettingsPage,
   },
   {
+    path: '/settings/library/search-mode',
+    name: 'Search Mode Settings',
+    component: SearchModeSettingsPage,
+  },
+  {
+    path: '/settings/library/custom-backend',
+    name: 'Custom Search Backend Settings',
+    component: SearchBackendSettingsPage,
+  },
+  {
     path: '/settings/data/lyrics-cache',
     name: 'Lyrics Cache',
     component: LyricsCachePage,
@@ -53,6 +65,8 @@ const routes: Array<RouteRecordRaw> = [
   { path: '/settings/interface', redirect: '/settings/appearance' },
   { path: '/settings/online_search', redirect: '/settings/library' },
   { path: '/settings/online_search/music_client', redirect: '/settings/library/music-sources' },
+  { path: '/settings/online_search/search_mode', redirect: '/settings/library/search-mode' },
+  { path: '/settings/online_search/custom_backend', redirect: '/settings/library/custom-backend' },
   { path: '/settings/accessibility/lyrics-cache', redirect: '/settings/data/lyrics-cache' },
   { path: '/settings/other', redirect: '/settings/data' },
   { path: '/settings/accessibility', redirect: '/settings' },

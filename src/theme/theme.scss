@@ -173,6 +173,9 @@
   // top of it. `--bg-solid` stays opaque for strips that must occlude content
   // scrolling beneath them (the mini player, swatch rings).
   --bg-solid: rgb(var(--bg-color-rgb));
+  // Settings stay readable without a wallpaper and follow the page ground
+  // when a wallpaper is active.
+  --settings-bg: var(--bg-solid);
   // Opaque without a wallpaper, slightly open with one. Used by strips that
   // occlude scrolling content (the mini player).
   --bg-bar: var(--bg-solid);
@@ -205,6 +208,7 @@ html.has-wallpaper {
   --bg-color: transparent;
   --bg-page: rgba(var(--bg-color-rgb), var(--wallpaper-ground-alpha));
   --bg-page-soft: var(--bg-page);
+  --settings-bg: var(--bg-page);
 
   // The controls follow the ground: the more the image shows through the page,
   // the more it shows through the things sitting on it. At full ground opacity

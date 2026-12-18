@@ -1,4 +1,5 @@
 apply plugin: 'com.android.application'
+apply plugin: 'com.chaquo.python'
 
 def appPackage = new groovy.json.JsonSlurper().parse(rootProject.file('../package.json'))
 def appVersion = new Properties()
@@ -18,6 +19,9 @@ android {
         applicationId "com.skrepy.melodio"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
+        ndk {
+            abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'
+        }
         versionCode Integer.parseInt(appVersion.getProperty('VERSION_CODE'))
         versionName appPackage.version
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
@@ -52,6 +56,16 @@ android {
     }
     buildFeatures {
         buildConfig = true
+    }
+}
+
+chaquopy {
+    defaultConfig {
+        version = '3.11'
+        def chaquopyBuildPython = System.getenv('CHAQUOPY_BUILD_PYTHON')
+        if (chaquopyBuildPython) {
+            buildPython chaquopyBuildPython
+        }
     }
 }
 

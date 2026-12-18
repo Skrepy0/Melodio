@@ -7,7 +7,8 @@ import { useDropdownManager } from '@/composables/useDropdownManager'
 import OnlineSongItemSelectable from '@/components/song/OnlineSongItemSelectable.vue'
 import SearchBox from '@/components/SearchBox.vue'
 import toast from '@/utils/createToast'
-import { MusicSigner, useAppStore } from '@/stores/app'
+import { useAppStore } from '@/stores/app'
+import { useSearchStore } from '@/stores/search'
 import { downloadMultipleSongs, downloadMusic, isSongDownloading } from '@/utils/musicDownloader'
 import { useI18n } from 'vue-i18n'
 import NowPlayingBar from '@/components/NowPlayingBar.vue'
@@ -24,6 +25,7 @@ import router from '@/router'
 
 const { t } = useI18n()
 const appStore = useAppStore()
+const searchStore = useSearchStore()
 
 const keyword = ref(appStore.searchKeyword)
 const searchHistory = computed(() => appStore.searchHistory.slice(0, 9))
@@ -31,6 +33,7 @@ const searchResults = computed(() => appStore.searchResults)
 const isLoading = computed(() => appStore.isLoading)
 const searchError = computed(() => appStore.searchError)
 const hasSearched = computed(() => appStore.hasSearched)
+const searchOutcome = computed(() => searchStore.searchOutcome)
 const showHistory = ref(true)
 
 const isSelectMode = ref(false)
@@ -38,6 +41,8 @@ const selectedIds = ref<Set<string>>(new Set())
 const { openDropdownId, handleDropdownToggle } = useDropdownManager()
 
 const isDownloadingBatch = ref(false) // 批量下载中
+
+const songKey = (song: OnlineSong) => `${song.source}:${song.identifier}`
 
 const operations = ref<DropdownItem[]>([
   { icon: 'line-md:play-filled', description: t('song.menu.play'), value: 'play' },
@@ -78,7 +83,7 @@ const onSearch = async () => {
 }
 
 const onMenuItemClicked = async (item: DropdownItem) => {
-  const song = searchResults.value.find((s) => s.identifier === openDropdownId.value)
+  const song = searchResults.value.find((s) => songKey(s) === openDropdownId.value)
   if (!song) {
     toast.error(t('search.toast.songNotFound'))
     return
@@ -153,7 +158,7 @@ const addToQueue = (songs: OnlineSong[]) => {
 
 const addSelectedToQueue = () => {
   const selectedSongs = searchResults.value.filter(
-    (song) => selectedIds.value.has(song.identifier) && song.download_url?.trim()
+    (song) => selectedIds.value.has(songKey(song)) && song.download_url?.trim()
   )
   addToQueue(selectedSongs)
   exitSelectMode()
@@ -171,7 +176,7 @@ const addToSongList = async (songs: OnlineSong[], onlySelected = false) => {
     // that is not part of the selection, so filtering by selectedIds would
     // silently add nothing.
     const candidates = onlySelected
-      ? songs.filter((song) => selectedIds.value.has(song.identifier))
+      ? songs.filter((song) => selectedIds.value.has(songKey(song)))
       : songs
     if (selected.id === 0) {
       const likeList = appStore.getLikeList().data
@@ -215,7 +220,7 @@ const addToSongList = async (songs: OnlineSong[], onlySelected = false) => {
 
 const addSelectedToSongList = async () => {
   const selectedSongs = searchResults.value.filter(
-    (song) => selectedIds.value.has(song.identifier) && song.download_url?.trim()
+    (song) => selectedIds.value.has(songKey(song)) && song.download_url?.trim()
   )
   await addToSongList(selectedSongs, true)
   exitSelectMode()
@@ -258,7 +263,7 @@ const toggleSelect = (id: string) => {
 }
 
 const selectAll = () => {
-  selectedIds.value = new Set(searchResults.value.map((s) => s.identifier))
+  selectedIds.value = new Set(searchResults.value.map(songKey))
 }
 
 const clearSelection = () => {
@@ -314,7 +319,7 @@ const downloadSelectedMusics = async () => {
   if (isDownloadingBatch.value) return
 
   const selectedSongs = searchResults.value.filter(
-    (song) => selectedIds.value.has(song.identifier) && song.download_url?.trim()
+    (song) => selectedIds.value.has(songKey(song)) && song.download_url?.trim()
   )
 
   if (selectedSongs.length === 0) {
@@ -351,7 +356,6 @@ const toPlayView = () => {
 watch(keyword, (newVal) => {
   appStore.searchKeyword = newVal
   if (isLoading.value) {
-    MusicSigner.cancelSearch()
     appStore.resetSearch()
   }
 })
@@ -364,7 +368,6 @@ watch(
     const query = route.query.keyword
     if (route.path !== '/search' || typeof query !== 'string' || !query.trim()) return
     if (isLoading.value) {
-      MusicSigner.cancelSearch()
       appStore.resetSearch()
     }
     keyword.value = query.trim()
@@ -378,7 +381,7 @@ watch(
 )
 
 onBeforeUnmount(() => {
-  // ignore
+  searchStore.cleanupSearch()
 })
 </script>
 
@@ -428,7 +431,7 @@ onBeforeUnmount(() => {
 
       <div class="song-list">
         <!-- 错误状态（优先显示） -->
-        <div v-if="searchError" class="status-placeholder error">
+        <div v-if="searchError && searchResults.length === 0" class="status-placeholder error">
           <Icon :width="32" icon="mdi:alert-circle-outline" />
           <span class="status-text" style="white-space: pre-wrap">{{ searchError }}</span>
         </div>
@@ -450,21 +453,30 @@ onBeforeUnmount(() => {
 
         <!-- 有结果 或 正在加载（列表 + 底部加载指示） -->
         <template v-else>
+          <div v-if="searchOutcome === 'partial'" class="status-placeholder partial" role="status">
+            <Icon :width="20" icon="mdi:source-branch-alert" />
+            <span class="status-text">{{ $t('search.status.partial') }}</span>
+          </div>
+          <div v-if="searchError" class="status-placeholder error" role="status">
+            <Icon :width="20" icon="mdi:alert-circle-outline" />
+            <span class="status-text">{{ searchError }}</span>
+          </div>
           <!-- 歌曲列表 -->
           <OnlineSongItemSelectable
             v-for="song in searchResults"
-            :key="song.identifier"
-            :dropdown-open="openDropdownId === song.identifier"
+            :key="songKey(song)"
+            :dropdown-open="openDropdownId === songKey(song)"
             :on-delete="() => {}"
             :onMenuItemSelect="onMenuItemClicked"
             :operations="operations"
             :selectable="isSelectMode"
-            :selected="selectedIds.has(song.identifier)"
+            :selected="selectedIds.has(songKey(song))"
+            :selection-key="songKey(song)"
             :song="song"
             @click="onItemClick(song)"
             @long-press="enterSelectMode"
-            @toggle-select="toggleSelect(song.identifier)"
-            @update:dropdown-open="(open) => handleDropdownToggle(song.identifier, open)"
+            @toggle-select="toggleSelect(songKey(song))"
+            @update:dropdown-open="(open) => handleDropdownToggle(songKey(song), open)"
           />
 
           <!-- 加载指示器（置于列表底部） -->

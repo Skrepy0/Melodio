@@ -337,6 +337,46 @@
         "client_limit": "Song limit per source (songs)",
         "client_limit_desc": "Limit the number of songs requested per client. Too high a value may significantly reduce search speed."
       },
+      "search_mode": {
+        "title": "Search method",
+        "desc": "Choose whether online search runs on-device or through the official backend.",
+        "options": {
+          "embedded": {
+            "label": "Embedded",
+            "desc": "Search directly on this device without deploying a backend or entering an API key."
+          },
+          "official": {
+            "label": "Official backend",
+            "desc": "Use the Melodio official backend and keep the existing service configuration."
+          },
+          "custom": {
+            "label": "Custom backend",
+            "desc": "Use a custom compatible backend."
+          }
+        },
+        "custom_unavailable": "Configure the custom backend before enabling it."
+      },
+      "custom_backend": {
+        "title": "Custom backend",
+        "configure": "Configure custom backend",
+        "desc": "Enter a backend compatible with the melodio-v1 protocol and its secret.",
+        "base_url": "Backend URL",
+        "base_url_placeholder": "https://example.com",
+        "secret": "API secret",
+        "secret_placeholder": "Enter a secret; leave blank to keep the current one",
+        "secret_desc": "The secret is stored only in Android Keystore. It is not written to app configuration or exports.",
+        "allow_http": "Allow LAN HTTP",
+        "allow_http_desc": "Enable only for an explicitly trusted local-network plaintext service; public services should use HTTPS.",
+        "save": "Save configuration",
+        "saving": "Saving…",
+        "clear": "Clear configuration",
+        "saved": "Custom backend configuration saved.",
+        "configured": "Configured. Leave the secret blank when changing the URL to keep the current secret.",
+        "secret_required": "Enter an API secret.",
+        "https_required": "The backend URL must use HTTPS. Enable the LAN HTTP option for an explicit local-network HTTP service.",
+        "save_failed": "Could not save the configuration. Check the URL, secret, and device storage.",
+        "clear_failed": "Could not clear the configuration. Try again later."
+      },
       "fetch_timeout": "Search timeout (seconds)",
       "fetch_timeout_desc": "Maximum duration for backend to search songs. Sources that haven't completed search within this time will be stopped, returning only the already found content. Values too low may result in fewer search results.",
       "each_song_ave_timeout": "Per-song search timeout (seconds)",
@@ -516,6 +556,9 @@
     "initialHint": "Enter keywords to start searching~",
     "noResults": "No content found",
     "loading": "Searching, please wait...",
+    "status": {
+      "partial": "Some music sources did not report a complete status. The results below are still available."
+    },
     "song_operations": {
       "download": "Download",
       "detail": "Detail Info"
