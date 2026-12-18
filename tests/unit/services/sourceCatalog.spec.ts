@@ -6,6 +6,7 @@ import {
   addManualSource,
   cloneSearchSourceSnapshot,
   createSearchSourceSnapshot,
+  isEmbeddedSourceExecutable,
   mergeSourceDefinitions,
   removeManualSource,
   updateManualSource,
@@ -110,6 +111,18 @@ describe('source catalog', () => {
     const officialSnapshot = createSearchSourceSnapshot('official', input, ['kuwo'])
     expect(officialSnapshot.sources).toEqual([{ sourceId: 'kuwo', name: 'KuwoMusicClient' }])
 
+    // Official snapshots pass names through; request-time capability checks
+    // belong to embedded mode only.
+    const officialPassthrough = createSearchSourceSnapshot(
+      'official',
+      [source('FiveSing', 'FiveSingMusicClient', { 'zh-CN': '5sing', 'en-US': '5sing' })],
+      ['FiveSing']
+    )
+    expect(officialPassthrough.sources).toEqual([
+      { sourceId: 'FiveSing', name: 'FiveSingMusicClient' },
+    ])
+    expect(officialPassthrough.enabledSourceIds).toEqual(['FiveSing'])
+
     input[0].name = 'ChangedMusicClient'
     const clone = cloneSearchSourceSnapshot(snapshot)
     expect(clone.sources).toEqual([{ sourceId: 'Migu', name: 'MiguMusicClient' }])
@@ -118,22 +131,37 @@ describe('source catalog', () => {
     }).toThrow()
   })
 
-  it('keeps declared embedded sources visible but out of executable snapshots', () => {
+  it('makes every configured embedded source executable in snapshots', () => {
     expect(musicClientsConfig.FiveSing).toMatchObject({
       name: 'FiveSingMusicClient',
       displayName: { 'zh-CN': '5sing', 'en-US': '5sing' },
     })
-    expect(EMBEDDED_SOURCE_CAPABILITIES.FiveSing.status).toBe('declared')
+    const configuredIds = Object.keys(musicClientsConfig)
+    expect(Object.keys(EMBEDDED_SOURCE_CAPABILITIES).sort()).toEqual([...configuredIds].sort())
+    expect(EMBEDDED_SOURCE_CAPABILITIES.Migu.status).toBe('verified-media')
+    expect(EMBEDDED_SOURCE_CAPABILITIES.FiveSing.status).toBe('verified-media')
+    for (const sourceId of configuredIds) {
+      expect(isEmbeddedSourceExecutable(sourceId)).toBe(true)
+      if (sourceId !== 'Migu' && sourceId !== 'FiveSing') {
+        expect(EMBEDDED_SOURCE_CAPABILITIES[sourceId].status).toBe('adapted')
+      }
+    }
 
-    const input = [
-      source('Migu', 'MiguMusicClient', { 'zh-CN': '咪咕音乐', 'en-US': 'Migu' }),
-      source('FiveSing', 'FiveSingMusicClient', { 'zh-CN': '5sing', 'en-US': '5sing' }),
-    ]
+    const input = configuredIds.map((sourceId) =>
+      source(sourceId, musicClientsConfig[sourceId as keyof typeof musicClientsConfig].name, {
+        'zh-CN': sourceId,
+        'en-US': sourceId,
+      })
+    )
 
-    const snapshot = createSearchSourceSnapshot('embedded', input, ['FiveSing'])
+    const snapshot = createSearchSourceSnapshot('embedded', input, ['FiveSing', 'Kuwo', 'Zhuolin'])
 
-    expect(snapshot.sources).toEqual([])
-    expect(snapshot.enabledSourceIds).toEqual([])
+    expect(snapshot.sources).toEqual([
+      { sourceId: 'Kuwo', name: 'KuwoMusicClient' },
+      { sourceId: 'FiveSing', name: 'FiveSingMusicClient' },
+      { sourceId: 'Zhuolin', name: 'ZhuolinMusicClient' },
+    ])
+    expect(snapshot.enabledSourceIds).toEqual(['FiveSing', 'Kuwo', 'Zhuolin'])
   })
 
   it('adds and removes metadata-only manual sources with normalization', () => {

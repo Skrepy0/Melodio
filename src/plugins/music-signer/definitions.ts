@@ -42,7 +42,9 @@ export interface PartialResult {
 }
 
 export interface MusicSignerPlugin {
-  search(options: MusicSearchOptions): Promise<{ status: 'done' | 'cancelled'; requestId: string }>
+  search(
+    options: MusicSearchOptions
+  ): Promise<{ status: 'done' | 'stopped' | 'cancelled'; requestId: string }>
   cancelSearch(options: { requestId: string }): Promise<void>
   discoverSources(options: SourceDiscoveryOptions): Promise<SourceDiscoveryResult>
   cancelSourceDiscovery(options: { requestId: string }): Promise<void>

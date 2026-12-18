@@ -2,6 +2,7 @@ import { OnlineSong } from '@/utils/interface'
 import { defineStore } from 'pinia'
 import { onScopeDispose, ref } from 'vue'
 import type { PluginListenerHandle } from '@capacitor/core'
+import type { EmbeddedSourceState } from '@/plugins/embedded-python/definitions'
 import { createSearchSession, type SearchOutcome } from '@/services/search/session'
 import { getSearchProviderSelection, type SearchProvider } from '@/services/search/provider'
 import type { SearchMode } from '@/services/search/session'
@@ -117,6 +118,11 @@ export const useSearchStore = defineStore('search', () => {
       })
       return terminal
     }
+    const stopAtDeadline = () => {
+      // The session itself keeps already-streamed sources successful and
+      // reports timed-out only for sources that never delivered a song.
+      finish('timed-out')
+    }
     active = {
       requestId,
       cancel: () => {
@@ -127,8 +133,10 @@ export const useSearchStore = defineStore('search', () => {
     }
     const timer = setTimeout(() => {
       if (active?.requestId !== requestId) return
-      finish('timed-out')
-      searchError.value = t('search.error.network.timeout')
+      if (session.items.length === 0) {
+        searchError.value = t('search.error.network.timeout')
+      }
+      stopAtDeadline()
       stop('timed-out')
       cancelNative()
     }, totalTimeOut * 1000)
@@ -166,11 +174,25 @@ export const useSearchStore = defineStore('search', () => {
         ...(selection.mode === 'custom' ? { mode: selection.mode, custom: selection.custom } : {}),
       }
       const result = await Promise.race([
-        provider
-          .search(requestOptions)
-          .then((result) =>
-            result?.status === 'cancelled' ? ('cancelled' as const) : ('completed' as const)
-          ),
+        provider.search(requestOptions).then((result) => {
+          const status = (result as { status?: string } | undefined)?.status
+          const embeddedResult = result as { sources?: EmbeddedSourceState[] } | undefined
+          if (selection.mode === 'embedded' && Array.isArray(embeddedResult?.sources)) {
+            for (const sourceState of embeddedResult.sources) {
+              if (
+                typeof sourceState?.source === 'string' &&
+                typeof sourceState?.state === 'string'
+              ) {
+                session.setSource(requestId, sourceState.source, sourceState.state)
+              }
+            }
+          }
+          return status === 'cancelled'
+            ? ('cancelled' as const)
+            : status === 'stopped'
+              ? ('timed-out' as const)
+              : ('completed' as const)
+        }),
         stopped,
       ])
       finish(
@@ -187,6 +209,17 @@ export const useSearchStore = defineStore('search', () => {
       if (active?.requestId !== requestId) return
       const parsedError = parseSearchError(e)
       const errorMsg = e?.message || String(e)
+      const isTransportTimeout =
+        parsedError.code === -1 && /\btime(?:d)?[ -]?out(?:ed)?\b/i.test(errorMsg)
+
+      // A late transport timeout after songs were delivered is just the end
+      // of the stream budget. Keep the rows and finish without a timeout error.
+      if (isTransportTimeout && session.items.length > 0) {
+        stopAtDeadline()
+        stop('timed-out')
+        cancelNative()
+        return
+      }
 
       if (parsedError.code === -1) {
         if (errorMsg.includes('Missing keyword')) {

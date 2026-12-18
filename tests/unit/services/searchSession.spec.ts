@@ -34,10 +34,21 @@ describe('search sessions', () => {
     expect(session.finish('completed').outcome).toBe('cancelled')
   })
 
-  it.each(['failed', 'timed-out', 'skipped'] as const)('does not report %s as empty', (state) => {
+  it.each(['failed', 'skipped'] as const)('does not report %s as empty', (state) => {
     const session = createSearchSession('one', ['a'])
     session.setSource('one', 'a', state)
     expect(session.finish('completed').outcome).toBe('failed')
+  })
+
+  it('reports timeout only when no songs arrived', () => {
+    const silent = createSearchSession('silent', ['a'])
+    silent.setSource('silent', 'a', 'timed-out')
+    expect(silent.finish('completed').outcome).toBe('timed-out')
+
+    const streaming = createSearchSession('streaming', ['a'])
+    streaming.add('streaming', 'a', [makeOnlineSong({ source: 'a' })])
+    streaming.setSource('streaming', 'a', 'succeeded')
+    expect(streaming.finish('completed').outcome).toBe('completed')
   })
 
   it('distinguishes healthy empty and completed results', () => {
@@ -52,13 +63,16 @@ describe('search sessions', () => {
     expect(remoteEmpty.finish('completed', 'empty').outcome).toBe('empty')
   })
 
-  it('preserves timeout and cancellation semantics', () => {
+  it('keeps returned results when the deadline stops a stream, without a partial timeout warning', () => {
     expect(createSearchSession('one', ['a']).finish('timed-out').outcome).toBe('timed-out')
     const session = createSearchSession('two', ['a'])
     session.add('two', 'a', [makeOnlineSong({ source: 'a' })])
-    expect(session.finish('timed-out').outcome).toBe('partial')
-    expect(session.finish('cancelled').outcome).toBe('partial')
-    expect(session.sources.a).toBe('timed-out')
+    expect(session.finish('timed-out').outcome).toBe('completed')
+    expect(session.sources.a).toBe('succeeded')
+    expect(session.hasSourceResults('a')).toBe(true)
+
+    const cancelled = createSearchSession('three', ['a'])
+    expect(cancelled.finish('cancelled').outcome).toBe('cancelled')
   })
 
   it('skips malformed songs without losing valid songs', () => {

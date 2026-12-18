@@ -99,7 +99,7 @@ const onAdvancedToggle = (event: Event) => {
             v-model="musicClientLimitation"
             :default-value="5"
             :desc="$t('settings.online_search.music_client.client_limit_desc')"
-            :max="99"
+            :max="50"
             :min="1"
             :placeholder="$t('input_box.placeholder')"
             :title="$t('settings.online_search.music_client.client_limit')"

@@ -1,0 +1,18 @@
+# Keep LF in the repository for text; check out Windows scripts with CRLF.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.sh text eol=lf
+
+# Binary assets and packaged artifacts must not be normalized or merged as text.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.ico binary
+*.jar binary
+*.apk binary
+*.aab binary
+*.so binary
+*.whl binary

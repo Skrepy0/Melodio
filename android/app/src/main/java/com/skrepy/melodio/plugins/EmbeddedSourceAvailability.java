@@ -3,9 +3,40 @@ package com.skrepy.melodio.plugins;
 import org.json.JSONArray;
 import org.json.JSONException;
 
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
+
 public final class EmbeddedSourceAvailability {
 
     public static final String MIGU_SOURCE = "MiguMusicClient";
+    public static final String FIVESING_SOURCE = "FiveSingMusicClient";
+    private static final Set<String> EXECUTABLE_SOURCES = Collections.unmodifiableSet(
+            new HashSet<>(Arrays.asList(
+                    "BilibiliMusicClient",
+                    "BodianMusicClient",
+                    "KugouMusicClient",
+                    "KuwoMusicClient",
+                    MIGU_SOURCE,
+                    FIVESING_SOURCE,
+                    "NeteaseMusicClient",
+                    "QQMusicClient",
+                    "AppleMusicClient",
+                    "JooxMusicClient",
+                    "QobuzMusicClient",
+                    "SunoMusicClient",
+                    "MyFreeMP3MusicClient",
+                    "TuneHubMusicClient",
+                    "XiaoBaiMusicClient",
+                    "FangpiMusicClient",
+                    "GequbaoMusicClient",
+                    "GequhaiMusicClient",
+                    "MituMusicClient",
+                    "TwoT58MusicClient",
+                    "ZhuolinMusicClient"
+            ))
+    );
 
     private EmbeddedSourceAvailability() {
     }
@@ -27,6 +58,6 @@ public final class EmbeddedSourceAvailability {
     }
 
     public static boolean isExecutableSource(String sourceName) {
-        return MIGU_SOURCE.equals(sourceName);
+        return EXECUTABLE_SOURCES.contains(sourceName);
     }
 }

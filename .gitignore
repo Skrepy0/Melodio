@@ -1,6 +1,6 @@
-# Specifies intentionally untracked files to ignore when using Git
-# http://git-scm.com/docs/gitignore
+# Local-only files, generated artifacts and development tools for Melodio
 
+# OS and editor scratch files
 *~
 *.sw[mnpcod]
 .tmp
@@ -12,18 +12,14 @@
 Thumbs.db
 UserInterfaceState.xcuserstate
 $RECYCLE.BIN/
-
-logs/
-*.log
-log.txt
-npm-debug.log*
-
 /.idea
+
+# Frontend, Capacitor and Gradle outputs
 /.ionic
 /.sass-cache
 /.sourcemaps
 /.versions
-build
+/build
 /coverage
 /dist
 /node_modules
@@ -31,10 +27,25 @@ build
 /plugins
 /www
 /tests/e2e/screenshots/*
-.claude/*
-.dsh/*
-superpowers
-docs/spec/
+
+# Local runtime and package-manager logs
+logs/
+*.log
+log.txt
+npm-debug.log*
+
+# Local tooling and agent workspaces
+/.claude/*
+/.dsh/*
+/tmp*
+
+# Local design, research and planning documents (never published)
+/docs/DESIGN.md
+/docs/PRODUCT.md
+/docs/spec/
+/docs/probes/
+/docs/superpowers/
+/tasks/
 
 # Python tooling and runtime output
 __pycache__/
@@ -49,7 +60,7 @@ ENV/
 *.egg-info/
 musicdl_outputs/
 
-# Local environment overrides
+# Local secrets and environment overrides
 .env.local
 .env.*.local
 android/signing.properties

@@ -1,3 +1,4 @@
+import { musicClientsConfig } from '@/config'
 import type { SearchMode } from '@/services/search/session'
 
 export interface MusicSourceDefinition {
@@ -32,19 +33,61 @@ export interface EmbeddedSourceCapability {
   reason: string
 }
 
-// Keep this allowlist conservative: an entry must have an in-app adapter before
-// it can enter an executable embedded snapshot. Device media verification is
-// tracked separately and must not be inferred from this capability boundary.
-export const EMBEDDED_SOURCE_CAPABILITIES: Record<string, EmbeddedSourceCapability> = {
-  Migu: {
-    status: 'adapted',
-    reason: 'Embedded Migu adapter is present; device media verification is pending.',
-  },
-  FiveSing: {
-    status: 'declared',
-    reason: 'FiveSing adapter is isolated but has not passed in-app device verification.',
-  },
+const VERIFIED_MEDIA_REASONS: Record<string, string> = {
+  Migu: 'Embedded Migu verified on the Android production APK: search, full media download, and MediaPlayer playback.',
+  FiveSing:
+    'Embedded FiveSing verified on the Android production APK: search, full media download, and MediaPlayer playback.',
 }
+
+// Mirrors Melodio-Backend app/schemas/client.py MusicClient for building the
+// official settings catalog. Search requests are not checked against this list:
+// the official provider receives the selected names directly.
+const OFFICIAL_BACKEND_MUSIC_CLIENTS = new Set([
+  'BilibiliMusicClient',
+  'BodianMusicClient',
+  'KugouMusicClient',
+  'KuwoMusicClient',
+  'MiguMusicClient',
+  'NeteaseMusicClient',
+  'QianqianMusicClient',
+  'QQMusicClient',
+  'AppleMusicClient',
+  'JooxMusicClient',
+  'QobuzMusicClient',
+  'SunoMusicClient',
+  'MyFreeMP3MusicClient',
+  'TuneHubMusicClient',
+  'XiaoBaiMusicClient',
+  'FangpiMusicClient',
+  'GequbaoMusicClient',
+  'GequhaiMusicClient',
+  'MituMusicClient',
+  'ZhuolinMusicClient',
+  'TwoT58MusicClient',
+])
+
+export const isOfficialBackendSourceSupported = (name: string): boolean =>
+  OFFICIAL_BACKEND_MUSIC_CLIENTS.has(name)
+
+// Every source declared in src/config.ts is routed through the pinned musicdl
+// 2.13.4 generic runtime. Only Migu and FiveSing have device evidence; the rest
+// are selectable and isolated per source so upstream failures are skipped.
+export const EMBEDDED_SOURCE_CAPABILITIES: Record<string, EmbeddedSourceCapability> =
+  Object.fromEntries(
+    Object.keys(musicClientsConfig).map((sourceId): [string, EmbeddedSourceCapability] => {
+      const verifiedReason = VERIFIED_MEDIA_REASONS[sourceId]
+      return verifiedReason
+        ? [sourceId, { status: 'verified-media', reason: verifiedReason }]
+        : [
+            sourceId,
+            {
+              status: 'adapted',
+              reason:
+                'Routed through embedded musicdl 2.13.4 without device verification; failures are skipped per source.',
+            },
+          ]
+    })
+  )
 
 export const isEmbeddedSourceExecutable = (sourceId: string): boolean => {
   const status = EMBEDDED_SOURCE_CAPABILITIES[sourceId]?.status

@@ -1,6 +1,7 @@
 import { musicClientsConfig } from '@/config'
 import {
   createSearchSourceSnapshot,
+  isOfficialBackendSourceSupported,
   mergeSourceDefinitions,
   type MusicSourceDefinition,
   type SearchSourceSnapshot,
@@ -56,6 +57,16 @@ const definitionsFromConfig = (): MusicSourceDefinition[] =>
     displayName: { ...definition.displayName },
   }))
 
+const normalizeOfficialModeState = (state: SourceCatalogModeState): SourceCatalogModeState => {
+  const sources = state.sources.filter((source) => isOfficialBackendSourceSupported(source.name))
+  const supportedIds = new Set(sources.map((source) => source.sourceId))
+  return {
+    ...state,
+    sources,
+    enabledSourceIds: state.enabledSourceIds.filter((sourceId) => supportedIds.has(sourceId)),
+  }
+}
+
 const createModeState = (
   sources: MusicSourceDefinition[],
   enabledSourceIds: string[] = []
@@ -68,12 +79,15 @@ const createModeState = (
 
 export const createDefaultSourceCatalogState = (): SourceCatalogState => {
   const defaults = definitionsFromConfig()
+  const officialDefaults = defaults.filter((source) =>
+    isOfficialBackendSourceSupported(source.name)
+  )
   return {
     schemaVersion: SOURCE_CATALOG_SCHEMA_VERSION,
     migrationCompleted: false,
     modes: {
       embedded: createModeState(defaults, ['Migu']),
-      official: createModeState(defaults, ['Migu']),
+      official: createModeState(officialDefaults, ['Migu']),
       custom: createModeState([]),
     },
   }
@@ -117,7 +131,7 @@ const readPersistedState = (value: unknown): SourceCatalogState | null => {
   return {
     schemaVersion: SOURCE_CATALOG_SCHEMA_VERSION,
     migrationCompleted: value.migrationCompleted === true,
-    modes: { embedded, official, custom },
+    modes: { embedded, official: normalizeOfficialModeState(official), custom },
   }
 }
 
@@ -156,12 +170,22 @@ export const loadSourceCatalogState = (): SourceCatalogState => {
   const stored = localStorage.getItem(SOURCE_CATALOG_STORAGE_KEY)
   if (stored) {
     try {
-      const parsed = readPersistedState(JSON.parse(stored))
+      const raw: unknown = JSON.parse(stored)
+      const parsed = readPersistedState(raw)
       if (parsed) {
         const restored = cloneState(parsed)
-        if (!restored.migrationCompleted) {
+        const rawOfficial =
+          isObject(raw) && isObject(raw.modes) && isObject(raw.modes.official)
+            ? raw.modes.official
+            : {}
+        const needsOfficialCleanup =
+          (Array.isArray(rawOfficial.sources) &&
+            rawOfficial.sources.length !== parsed.modes.official.sources.length) ||
+          (Array.isArray(rawOfficial.enabledSourceIds) &&
+            rawOfficial.enabledSourceIds.length !== parsed.modes.official.enabledSourceIds.length)
+        if (!restored.migrationCompleted || needsOfficialCleanup) {
           restored.migrationCompleted = true
-          saveSourceCatalogState(restored)
+          saveSourceCatalogState(parsed)
         }
         return restored
       }

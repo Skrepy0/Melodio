@@ -28,6 +28,79 @@ afterEach(() => {
 })
 
 describe('search store request isolation', () => {
+  it('shows embedded results before the provider finishes the stream', async () => {
+    localStorage.setItem('searchMode', 'embedded')
+    const result = pending()
+    const search = mockMethod<[Record<string, unknown>], Promise<{ status: string }>>(
+      'EmbeddedPython',
+      'search',
+      () => result.promise
+    )
+    const task = store.search(
+      'song',
+      ['MiguMusicClient', 'FiveSingMusicClient'],
+      17,
+      8,
+      43,
+      translate
+    )
+    await flushPromises()
+    const requestId = search.mock.calls[0][0].requestId as string
+
+    emitNative('EmbeddedPython', 'searchPartial', {
+      requestId,
+      source: 'MiguMusicClient',
+      items: [makeOnlineSong({ source: 'MiguMusicClient', identifier: 'early' })],
+    })
+
+    expect(store.isLoading).toBe(true)
+    expect(store.searchResults.map((song) => song.identifier)).toEqual(['early'])
+    result.resolve({ status: 'done' })
+    await task
+    expect(store.isLoading).toBe(false)
+  })
+
+  it.each(['embedded', 'official', 'custom'] as const)(
+    'forwards all three advanced settings in %s mode',
+    async (mode) => {
+      localStorage.setItem('searchMode', mode)
+      if (mode === 'custom') {
+        localStorage.setItem(
+          'searchCustomConfig',
+          JSON.stringify({
+            schemaVersion: 1,
+            mode: 'custom',
+            custom: {
+              adapterId: 'melodio-v1',
+              baseUrl: 'https://custom.example.test',
+              secretRef: 'custom-search-secret-v1',
+              allowInsecureHttp: false,
+            },
+          })
+        )
+      }
+      const plugin = mode === 'embedded' ? 'EmbeddedPython' : 'MusicSigner'
+      const clients = mode === 'embedded' ? ['MiguMusicClient'] : ['KugouMusicClient']
+      const search = mockMethod<[Record<string, unknown>], Promise<{ status: string }>>(
+        plugin,
+        'search',
+        async () => ({ status: 'done' })
+      )
+
+      await store.search('song', clients, 17, 8, 43, translate)
+
+      expect(search).toHaveBeenCalledOnce()
+      expect(search.mock.calls[0][0]).toMatchObject({
+        keyword: 'song',
+        clients,
+        limit: 17,
+        eachSongTimeOut: 8,
+        totalTimeOut: 43,
+      })
+      expect(search.mock.calls[0][0].mode === 'custom').toBe(mode === 'custom')
+    }
+  )
+
   it('dispatches embedded mode to the Python provider without official fallback', async () => {
     localStorage.setItem('searchMode', 'embedded')
     const official = mockMethod('MusicSigner', 'search')
@@ -43,6 +116,55 @@ describe('search store request isolation', () => {
     expect(embedded).toHaveBeenCalledOnce()
     expect(official).not.toHaveBeenCalled()
     expect(store.searchResults).toHaveLength(1)
+  })
+
+  it('keeps embedded per-source terminal states from the provider result', async () => {
+    localStorage.setItem('searchMode', 'embedded')
+    mockMethod('EmbeddedPython', 'search', async ({ requestId }) => {
+      emitNative('EmbeddedPython', 'searchPartial', {
+        requestId,
+        source: 'MiguMusicClient',
+        items: [makeOnlineSong({ source: 'MiguMusicClient' })],
+      })
+      return {
+        requestId,
+        status: 'done' as const,
+        sources: [
+          { source: 'MiguMusicClient', state: 'succeeded' as const },
+          { source: 'FiveSingMusicClient', state: 'failed' as const },
+        ],
+      }
+    })
+
+    await store.search('song', ['MiguMusicClient', 'FiveSingMusicClient'], 5, 10, 30, translate)
+
+    expect(store.searchResults).toHaveLength(1)
+    expect(store.searchOutcome).toBe('partial')
+  })
+
+  it('does not warn when a source times out after other embedded sources returned songs', async () => {
+    localStorage.setItem('searchMode', 'embedded')
+    mockMethod('EmbeddedPython', 'search', async ({ requestId }) => {
+      emitNative('EmbeddedPython', 'searchPartial', {
+        requestId,
+        source: 'MiguMusicClient',
+        items: [makeOnlineSong({ source: 'MiguMusicClient' })],
+      })
+      return {
+        requestId,
+        status: 'done' as const,
+        sources: [
+          { source: 'MiguMusicClient', state: 'succeeded' as const },
+          { source: 'FiveSingMusicClient', state: 'timed-out' as const },
+        ],
+      }
+    })
+
+    await store.search('song', ['MiguMusicClient', 'FiveSingMusicClient'], 5, 10, 30, translate)
+
+    expect(store.searchResults).toHaveLength(1)
+    expect(store.searchOutcome).toBe('completed')
+    expect(store.searchError).toBeNull()
   })
 
   it('freezes custom backend config into the remote request', async () => {
@@ -83,6 +205,49 @@ describe('search store request isolation', () => {
     expect(search).toHaveBeenCalledOnce()
     expect(store.searchResults).toHaveLength(1)
     expect(store.searchOutcome).toBe('partial')
+  })
+
+  it('forwards official selections without applying embedded source capabilities', async () => {
+    const search = mockMethod<[Record<string, unknown>], Promise<{ status: string }>>(
+      'MusicSigner',
+      'search',
+      async () => ({ status: 'done' })
+    )
+    await store.search('song', [], 5, 10, 30, translate, {
+      mode: 'official',
+      targetVersion: 1,
+      sources: [
+        { sourceId: 'Bilibili', name: 'BilibiliMusicClient' },
+        { sourceId: 'Kugou', name: 'KugouMusicClient' },
+      ],
+      enabledSourceIds: ['Bilibili', 'Kugou'],
+    })
+
+    expect(search).toHaveBeenCalledOnce()
+    expect(search.mock.calls[0][0]).toMatchObject({
+      clients: ['BilibiliMusicClient', 'KugouMusicClient'],
+    })
+    expect(store.searchError).toBeNull()
+    expect(store.isLoading).toBe(false)
+  })
+
+  it('does not locally reject an official search with no selected sources', async () => {
+    const search = mockMethod<[Record<string, unknown>], Promise<{ status: string }>>(
+      'MusicSigner',
+      'search',
+      async () => ({ status: 'done' })
+    )
+    await store.search('song', ['BilibiliMusicClient'], 5, 10, 30, translate, {
+      mode: 'official',
+      targetVersion: 1,
+      sources: [],
+      enabledSourceIds: [],
+    })
+
+    expect(search).toHaveBeenCalledOnce()
+    expect(search.mock.calls[0][0]).toMatchObject({ clients: [] })
+    expect(store.searchError).toBeNull()
+    expect(store.isLoading).toBe(false)
   })
 
   it('does not dispatch custom mode when its stored adapter is unknown', async () => {
@@ -217,6 +382,66 @@ describe('search store request isolation', () => {
     expect(store.searchOutcome).toBe('partial')
   })
 
+  it('stops silently at the deadline when a stream already delivered songs', async () => {
+    vi.useFakeTimers()
+    const search = mockMethod<[Record<string, unknown>], Promise<{ status: string }>>(
+      'MusicSigner',
+      'search',
+      () => new Promise(() => {})
+    )
+    const cancel = mockMethod('MusicSigner', 'cancelSearch')
+    const task = store.search('song', ['a'], 5, 10, 1, translate)
+    await flushPromises()
+    const requestId = search.mock.calls[0][0].requestId as string
+    emitNative('MusicSigner', 'searchPartial', {
+      requestId,
+      source: 'a',
+      items: [makeOnlineSong({ source: 'a' })],
+    })
+    await vi.advanceTimersByTimeAsync(1000)
+    await task
+
+    expect(store.isLoading).toBe(false)
+    expect(store.searchResults).toHaveLength(1)
+    expect(store.searchOutcome).toBe('completed')
+    expect(store.searchError).toBeNull()
+    expect(cancel).toHaveBeenCalledWith({ requestId })
+  })
+
+  it('treats a native stopped stream after partial songs as completed', async () => {
+    mockMethod('MusicSigner', 'search', async ({ requestId }) => {
+      emitNative('MusicSigner', 'searchPartial', {
+        requestId,
+        source: 'a',
+        items: [makeOnlineSong({ source: 'a' })],
+      })
+      return { requestId, status: 'stopped' as const }
+    })
+
+    await store.search('song', ['a'], 5, 10, 1, translate)
+
+    expect(store.searchResults).toHaveLength(1)
+    expect(store.searchOutcome).toBe('completed')
+    expect(store.searchError).toBeNull()
+  })
+
+  it('ignores a late transport timeout after streaming songs', async () => {
+    mockMethod('MusicSigner', 'search', async ({ requestId }) => {
+      emitNative('MusicSigner', 'searchPartial', {
+        requestId,
+        source: 'a',
+        items: [makeOnlineSong({ source: 'a' })],
+      })
+      throw new Error('Network error: timeout')
+    })
+
+    await store.search('song', ['a'], 5, 10, 1, translate)
+
+    expect(store.searchResults).toHaveLength(1)
+    expect(store.searchOutcome).toBe('completed')
+    expect(store.searchError).toBeNull()
+  })
+
   it('reset cancels and settles a provider which never resolves', async () => {
     mockMethod('MusicSigner', 'search', () => new Promise(() => {}))
     const cancel = mockMethod('MusicSigner', 'cancelSearch')
@@ -238,6 +463,7 @@ describe('search store request isolation', () => {
     await task
     expect(store.isLoading).toBe(false)
     expect(store.searchOutcome).toBe('timed-out')
+    expect(store.searchError).toBe('search.error.network.timeout')
     expect(cancel).toHaveBeenCalledOnce()
   })
 

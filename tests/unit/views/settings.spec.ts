@@ -473,7 +473,7 @@ describe('MusicClientSettingsPage', () => {
     const embeddedMigu = embeddedRows.find((row: any) => row.props('title') === '咪咕音乐')
     const embeddedFiveSing = embeddedRows.find((row: any) => row.props('title') === '5sing')
     expect(embeddedMigu?.props('checked')).toBe(true)
-    expect(embeddedFiveSing?.props('disabled')).toBe(true)
+    expect(embeddedFiveSing?.props('disabled')).toBe(false)
 
     modeSelect.vm.$emit('update:modelValue', 'official')
     await nextTick()
@@ -495,6 +495,46 @@ describe('MusicClientSettingsPage', () => {
     const persisted = JSON.parse(localStorage.getItem('music_source_catalog')!)
     expect(persisted.modes.embedded.enabledSourceIds).toEqual(['Migu'])
     expect(persisted.modes.official.enabledSourceIds).toEqual(
+      expect.arrayContaining(['Migu', 'Bilibili'])
+    )
+  })
+
+  it('allows enabling verified FiveSing in embedded mode', async () => {
+    seedStatus()
+    const wrapper = mountPage(MusicClientSettingsPage)
+    await nextTick()
+
+    const embeddedRows = wrapper.findAllComponents(MusicClientConfig)
+    const embeddedFiveSing = embeddedRows.find((row: any) => row.props('title') === '5sing')
+    expect(embeddedFiveSing?.props('disabled')).toBe(false)
+    expect(embeddedFiveSing?.props('checked')).toBe(false)
+    const fiveSingInput = embeddedFiveSing!.find('input[type="checkbox"]')
+    ;(fiveSingInput.element as HTMLInputElement).checked = true
+    await fiveSingInput.trigger('change')
+    await nextTick()
+
+    const persisted = JSON.parse(localStorage.getItem('music_source_catalog')!)
+    expect(persisted.modes.embedded.enabledSourceIds).toEqual(
+      expect.arrayContaining(['Migu', 'FiveSing'])
+    )
+  })
+
+  it('allows enabling an unverified generic embedded source', async () => {
+    seedStatus()
+    const wrapper = mountPage(MusicClientSettingsPage)
+    await nextTick()
+
+    const embeddedRows = wrapper.findAllComponents(MusicClientConfig)
+    const embeddedBilibili = embeddedRows.find((row: any) => row.props('title') === '哔哩哔哩')
+    expect(embeddedBilibili?.props('disabled')).toBe(false)
+    expect(embeddedBilibili?.props('checked')).toBe(false)
+    const bilibiliInput = embeddedBilibili!.find('input[type="checkbox"]')
+    ;(bilibiliInput.element as HTMLInputElement).checked = true
+    await bilibiliInput.trigger('change')
+    await nextTick()
+
+    const persisted = JSON.parse(localStorage.getItem('music_source_catalog')!)
+    expect(persisted.modes.embedded.enabledSourceIds).toEqual(
       expect.arrayContaining(['Migu', 'Bilibili'])
     )
   })
@@ -525,6 +565,26 @@ describe('MusicClientSettingsPage', () => {
 
     const persisted = JSON.parse(localStorage.getItem('music_source_catalog')!)
     expect(persisted.modes.official.enabledSourceIds).toContain('Bilibili')
+  })
+
+  it('does not offer embedded-only FiveSing in the official settings catalog', async () => {
+    seedStatus()
+    const wrapper = mountPage(MusicClientSettingsPage)
+    await nextTick()
+
+    wrapper.findComponent(HorizontalSelect).vm.$emit('update:modelValue', 'official')
+    await nextTick()
+    const officialRows = wrapper.findAllComponents(MusicClientConfig)
+    expect(officialRows.some((row: any) => row.props('title') === '5sing')).toBe(false)
+    expect(officialRows.some((row: any) => row.props('title') === '哔哩哔哩')).toBe(true)
+
+    wrapper.findComponent(HorizontalSelect).vm.$emit('update:modelValue', 'embedded')
+    await nextTick()
+    expect(
+      wrapper
+        .findAllComponents(MusicClientConfig)
+        .some((row: any) => row.props('title') === '5sing')
+    ).toBe(true)
   })
 
   it('discovers custom sources only after an explicit request and preserves new sources disabled', async () => {

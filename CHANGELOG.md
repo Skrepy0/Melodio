@@ -12,8 +12,11 @@ Move completed entries from Unreleased into a version section before tagging.
 - Render update release notes as Markdown while blocking active HTML and remote images.
 - Check for app updates through public GitHub Release assets without using the GitHub API.
 - Cache validated update checks and respect rate-limit retry deadlines; do not report every HTTP 403 as excessive requests.
-- Add default Android embedded search (Migu only), alongside official and custom backend options.
+- Stream embedded Android search concurrently with musicdl 2.13.4: return songs as each arrives, skip failed sources, and allow all configured sources to be selected (only Migu and FiveSing are device-verified for media).
+- Apply the advanced search limits (songs per source, per-song allowance, total timeout) consistently to embedded, official and custom search; embedded requests are bounded per source.
+- Stop streaming searches quietly when the total time limit is reached after songs have arrived; show a timeout only when no songs were returned, and keep sources that already delivered results successful even if a later upstream request times out.
 - Secure custom backend secrets and improve search cancellation, partial results, and error handling.
+- Publish the proposed Melodio-v1 source discovery contract in `docs/melodio-v1.md`.
 
 ## [0.1.3] - 2026-12-16
 

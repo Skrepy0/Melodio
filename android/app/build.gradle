@@ -12,6 +12,52 @@ def releaseKeys = ['RELEASE_STORE_FILE', 'RELEASE_STORE_PASSWORD', 'RELEASE_KEY_
 def hasReleaseSigning = releaseKeys.every { signingValue(it) }
 def releaseRequested = gradle.startParameter.taskNames.any { it.toLowerCase().contains('release') }
 
+// Chaquopy needs a CPython 3.11 executable on the build machine. Prefer an
+// explicit override, then discover uv-managed or standard Windows installs.
+def findChaquopyBuildPython = {
+    def explicit = System.getenv('CHAQUOPY_BUILD_PYTHON')
+            ?: gradle.startParameter.projectProperties['chaquopy.buildPython']
+    if (explicit) return explicit.toString()
+
+    try {
+        def process = new ProcessBuilder('uv', 'python', 'find', '3.11')
+                .redirectErrorStream(true).start()
+        def output = process.inputStream.getText('UTF-8').trim()
+        if (process.waitFor() == 0 && output) {
+            def candidate = new File(output)
+            if (candidate.isFile()) return candidate.absolutePath
+        }
+    } catch (Exception ignored) {
+        // Fall through to well-known installation locations.
+    }
+
+    def windows = System.getProperty('os.name').toLowerCase().contains('windows')
+    def home = new File(System.getProperty('user.home'))
+    def candidates = []
+    if (windows) {
+        def uvRoot = new File(home, 'AppData/Roaming/uv/python')
+        if (uvRoot.isDirectory()) {
+            uvRoot.listFiles()?.findAll {
+                it.isDirectory() && it.name.startsWith('cpython-3.11')
+            }?.sort { it.name }?.reverse()?.each {
+                candidates << new File(it, 'python.exe')
+            }
+        }
+        candidates << new File(home, 'AppData/Local/Programs/Python/Python311/python.exe')
+        candidates << new File('C:/Python311/python.exe')
+    } else {
+        def uvRoot = new File(home, '.local/share/uv/python')
+        if (uvRoot.isDirectory()) {
+            uvRoot.listFiles()?.findAll {
+                it.isDirectory() && it.name.startsWith('cpython-3.11')
+            }?.sort { it.name }?.reverse()?.each {
+                candidates << new File(it, 'bin/python3.11')
+            }
+        }
+    }
+    return candidates.find { it.isFile() }?.absolutePath
+}
+
 android {
     namespace = "com.skrepy.melodio"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -62,17 +108,31 @@ android {
 chaquopy {
     defaultConfig {
         version = '3.11'
-        def chaquopyBuildPython = System.getenv('CHAQUOPY_BUILD_PYTHON')
+        def chaquopyBuildPython = findChaquopyBuildPython()
         if (chaquopyBuildPython) {
+            logger.lifecycle("Using Chaquopy build Python: ${chaquopyBuildPython}")
             buildPython chaquopyBuildPython
         }
         pip {
-            options '--timeout', '10', '--retries', '0', '--disable-pip-version-check', '--no-cache-dir', '--no-index'
+            // Offline, fully pinned embedded musicdl runtime. --no-deps keeps the
+            // Android/Chaquopy wheels for native packages (cryptography, cffi,
+            // PyCryptodome) and the pure-Python PyYAML/orjson-compatible setup.
+            options '--timeout', '10', '--retries', '0', '--disable-pip-version-check', '--no-cache-dir', '--no-index', '--no-deps'
             options '--find-links', rootProject.file('python-deps/wheelhouse').absolutePath
-            install 'musicdl==2.3.0'
-            install 'click==8.1.8'
-            install rootProject.file('python-deps/wheelhouse/repaired/alive_progress-3.2.0-py3-none-any.whl').absolutePath
-            install 'pycryptodome==3.21.0'
+            [
+                'musicdl==2.13.4', 'click==8.1.8', 'json-repair==0.61.7', 'prettytable==3.18.0',
+                'requests==2.34.2', 'pathvalidate==3.3.1', 'rich==14.3.4', 'emoji==2.15.0',
+                'bleach==6.4.0', 'beautifulsoup4==4.15.0', 'fake-useragent==2.2.0', 'tabulate==0.10.0',
+                'mutagen==1.48.1', 'm3u8==6.0.0', 'tinytag==2.3.0', 'platformdirs==4.11.0',
+                'prompt-toolkit==3.0.53', 'filetype==1.2.0', 'puremagic==1.30', 'wcwidth==0.8.2',
+                'aigpy==2022.7.8.1', 'ytmusicapi==1.12.1', 'pywidevine==1.9.0', 'construct==2.8.8',
+                'protobuf==6.33.6', 'pymp4==1.4.0', 'pyyaml==6.0.5', 'Unidecode==1.4.0',
+                'certifi==2026.11.20', 'charset-normalizer==3.5.3', 'idna==3.22', 'urllib3==2.8.1',
+                'markdown-it-py==4.4.0', 'mdurl==0.1.2', 'pygments==2.21.0', 'soupsieve==4.1.5',
+                'webencodings==0.6.1', 'typing-extensions==4.16.0', 'cryptography==42.0.8',
+                'pycryptodome==3.21.0', 'pycryptodomex==3.21.0', 'cffi==1.17.1', 'pycparser==3.12',
+                'chaquopy-libffi==3.3', 'colorama==0.4.6'
+            ].each { install it }
         }
     }
 }

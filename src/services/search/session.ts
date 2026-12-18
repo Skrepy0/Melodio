@@ -19,7 +19,9 @@ export interface SearchTerminal {
 }
 
 const unfinished = (state: SourceState) => state === 'pending' || state === 'running'
-const unhealthy = (state: SourceState) => !['succeeded', 'empty'].includes(state)
+const unhealthy = (state: SourceState) => !['succeeded', 'empty', 'timed-out'].includes(state)
+const partiallyFailed = (state: SourceState) =>
+  state === 'failed' || state === 'skipped' || state === 'cancelled'
 const text = (value: unknown) => (typeof value === 'string' ? value : '')
 const nonnegative = (value: unknown) =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0
@@ -93,23 +95,33 @@ export function createSearchSession(requestId: string, clients: string[]) {
     setSource(id: string, source: string, state: SourceState) {
       if (accepts(id, source) && unfinished(sources[source])) sources[source] = state
     },
+    hasSourceResults(source: string): boolean {
+      return items.some((song) => song.source === source)
+    },
     finish(
       reason: 'completed' | 'failed' | 'timed-out' | 'cancelled',
       pendingState: SourceState = reason === 'completed' ? 'skipped' : reason
     ): SearchTerminal {
       if (terminal) return terminal
       for (const source of Object.keys(sources)) {
-        if (unfinished(sources[source])) sources[source] = pendingState
+        if (!unfinished(sources[source])) continue
+        // Reaching the deadline is a graceful stop for a source that has
+        // already delivered songs. Only silent unfinished sources time out.
+        sources[source] =
+          reason === 'timed-out' && items.some((song) => song.source === source)
+            ? 'succeeded'
+            : pendingState
       }
-      const hasFailure = reason !== 'completed' || Object.values(sources).some(unhealthy)
+      const states = Object.values(sources)
+      const hasFailure = states.some(unhealthy)
       const outcome: SearchOutcome =
         reason === 'cancelled'
           ? 'cancelled'
           : items.length
-            ? hasFailure
+            ? reason === 'failed' || states.some(partiallyFailed)
               ? 'partial'
               : 'completed'
-            : reason === 'timed-out'
+            : reason === 'timed-out' || states.includes('timed-out')
               ? 'timed-out'
               : hasFailure
                 ? 'failed'

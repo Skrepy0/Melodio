@@ -5,6 +5,9 @@ import static org.junit.Assert.assertFalse;
 
 import org.junit.Test;
 
+import java.io.IOException;
+import java.net.SocketTimeoutException;
+
 public class MusicSignerErrorTest {
     @Test
     public void exposesStableBusinessCodeWithoutResponseBody() {
@@ -47,6 +50,17 @@ public class MusicSignerErrorTest {
         assertEquals(
                 "GET&/api/v1/music/sources&&1700000000&nonce-1",
                 MusicSignerPlugin.sourceDiscoverySignatureInput(1700000000L, "nonce-1")
+        );
+    }
+
+    @Test
+    public void classifiesTransportTimeoutsSeparatelyFromOtherIoFailures() {
+        org.junit.Assert.assertTrue(
+                MusicSignerPlugin.isTimeoutFailure(new SocketTimeoutException("timeout"))
+        );
+        org.junit.Assert.assertTrue(MusicSignerPlugin.isTimeoutFailure(new IOException("timeout")));
+        org.junit.Assert.assertFalse(
+                MusicSignerPlugin.isTimeoutFailure(new IOException("connection reset"))
         );
     }
 }

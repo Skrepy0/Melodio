@@ -12,8 +12,13 @@ public class EmbeddedSourceAvailabilityTest {
     public void onlyKnownExecutableSourcesAreAccepted() {
         assertTrue(EmbeddedSourceAvailability.hasExecutableSource(
                 new JSONArray().put("MiguMusicClient")));
-        assertFalse(EmbeddedSourceAvailability.hasExecutableSource(
+        assertTrue(EmbeddedSourceAvailability.hasExecutableSource(
+                new JSONArray().put("FiveSingMusicClient")));
+        assertTrue(EmbeddedSourceAvailability.hasExecutableSource(
                 new JSONArray().put("KuwoMusicClient")));
+        assertTrue(EmbeddedSourceAvailability.isExecutableSource("BilibiliMusicClient"));
+        assertTrue(EmbeddedSourceAvailability.isExecutableSource("ZhuolinMusicClient"));
+        assertFalse(EmbeddedSourceAvailability.isExecutableSource("UnknownMusicClient"));
     }
 
     @Test

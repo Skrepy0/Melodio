@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -136,7 +137,10 @@ public class MusicSignerPlugin extends Plugin {
                 .addHeader("X-Signature", signature)
                 .build();
         int eachSongTimeOut = Objects.requireNonNull(pluginCall.getInt("eachSongTimeOut", 10));
-        int timeOut = Math.min(eachSongTimeOut * clients.size() * limit, 300);
+        // Official searches may omit clients and leave the source choice to the backend.
+        // Keep transport timeouts positive even when no source name is sent.
+        int effectiveSourceCount = Math.max(1, clients.size());
+        int timeOut = Math.min(eachSongTimeOut * effectiveSourceCount * limit, 300);
         OkHttpClient client = new OkHttpClient.Builder()
                 .callTimeout(totalTimeOut, TimeUnit.SECONDS)
                 .connectTimeout(timeOut, TimeUnit.SECONDS)
@@ -147,6 +151,7 @@ public class MusicSignerPlugin extends Plugin {
         final okhttp3.Call call = client.newCall(request);
         currentCall = call;
         currentRequestId = requestId;
+        final AtomicBoolean emitted = new AtomicBoolean(false);
 
         call.enqueue(new okhttp3.Callback() {
             @Override
@@ -154,6 +159,11 @@ public class MusicSignerPlugin extends Plugin {
                 if (okCall.isCanceled()) {
                     Log.d(TAG, "Search request cancelled");
                     resolveSearch(pluginCall, requestId, "cancelled");
+                    return;
+                }
+                if (emitted.get() && isTimeoutFailure(e)) {
+                    Log.d(TAG, "Search stopped at timeout after partial results");
+                    resolveSearch(pluginCall, requestId, "stopped");
                     return;
                 }
                 Log.e(TAG, "SSE request failed", e);
@@ -219,8 +229,10 @@ public class MusicSignerPlugin extends Plugin {
                                         JSObject partialResult = new JSObject();
                                         partialResult.put("requestId", requestId);
                                         partialResult.put("source", eventJson.getString("source"));
-                                        partialResult.put("items", eventJson.getJSONArray("items"));
+                                        JSONArray items = eventJson.getJSONArray("items");
+                                        partialResult.put("items", items);
                                         notifyListeners("searchPartial", partialResult);
+                                        if (items.length() > 0) emitted.set(true);
                                     } else if ("done".equals(status)) {
                                         resolveSearch(pluginCall, requestId, "done");
                                         resolved = true;
@@ -475,6 +487,13 @@ public class MusicSignerPlugin extends Plugin {
             // Keep only the HTTP status when the response is not a known JSON error.
         }
         return message.toString();
+    }
+
+    static boolean isTimeoutFailure(IOException error) {
+        if (error == null) return false;
+        if (error instanceof java.io.InterruptedIOException) return true;
+        String message = error.getMessage();
+        return message != null && message.toLowerCase(java.util.Locale.ROOT).contains("timeout");
     }
 
     static String sourceDiscoverySignatureInput(long timestamp, String nonce) {
