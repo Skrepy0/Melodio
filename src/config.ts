@@ -42,6 +42,14 @@ export const musicClientsConfig = {
       'en-US': 'Migu',
     },
   },
+  FiveSing: {
+    name: 'FiveSingMusicClient',
+    icon: '',
+    displayName: {
+      'zh-CN': '5sing',
+      'en-US': '5sing',
+    },
+  },
   Netease: {
     name: 'NeteaseMusicClient',
     icon: 'tabler:brand-netease-music',

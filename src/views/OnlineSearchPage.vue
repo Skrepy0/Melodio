@@ -9,6 +9,7 @@ import SearchBox from '@/components/SearchBox.vue'
 import toast from '@/utils/createToast'
 import { useAppStore } from '@/stores/app'
 import { useSearchStore } from '@/stores/search'
+import { loadSearchSourceSnapshot } from '@/stores/sourceCatalog'
 import { downloadMultipleSongs, downloadMusic, isSongDownloading } from '@/utils/musicDownloader'
 import { useI18n } from 'vue-i18n'
 import NowPlayingBar from '@/components/NowPlayingBar.vue'
@@ -22,6 +23,7 @@ import { audio } from '@/utils/createAudio'
 import { showPlaylistSelector } from '@/utils/createPlaylistSelector'
 import { showSongInfo } from '@/utils/createInfo'
 import router from '@/router'
+import { getSearchMode } from '@/services/search/provider'
 
 const { t } = useI18n()
 const appStore = useAppStore()
@@ -78,7 +80,8 @@ const onSearch = async () => {
     appStore.getMusicClientLimitation(),
     appStore.getEachSongAveTimeOut(),
     appStore.getFetchTimeOut(),
-    t
+    t,
+    loadSearchSourceSnapshot(getSearchMode())
   )
 }
 

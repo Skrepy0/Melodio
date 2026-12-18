@@ -21,6 +21,20 @@ export interface MusicSearchOptions {
   custom?: CustomSearchRequestConfig
 }
 
+export interface SourceDiscoveryOptions {
+  requestId: string
+  custom: CustomSearchRequestConfig
+  totalTimeOut?: number
+}
+
+export type SourceDiscoveryStatus = 'succeeded' | 'unsupported' | 'cancelled'
+
+export interface SourceDiscoveryResult {
+  requestId: string
+  status: SourceDiscoveryStatus
+  sources: unknown[]
+}
+
 export interface PartialResult {
   requestId: string
   source: string
@@ -30,6 +44,8 @@ export interface PartialResult {
 export interface MusicSignerPlugin {
   search(options: MusicSearchOptions): Promise<{ status: 'done' | 'cancelled'; requestId: string }>
   cancelSearch(options: { requestId: string }): Promise<void>
+  discoverSources(options: SourceDiscoveryOptions): Promise<SourceDiscoveryResult>
+  cancelSourceDiscovery(options: { requestId: string }): Promise<void>
   /**
    * 添加事件监听器。
    * @param eventName - 事件名称，支持 'searchPartial' 和 'searchDone'

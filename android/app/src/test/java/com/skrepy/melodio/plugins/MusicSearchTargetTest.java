@@ -70,6 +70,26 @@ public class MusicSearchTargetTest {
     }
 
     @Test
+    public void customSourceDiscoveryUsesTheSameCredentialBoundary() throws Exception {
+        JSONObject config = new JSONObject()
+                .put("adapterId", "melodio-v1")
+                .put("baseUrl", "https://custom.example.test/")
+                .put("secretRef", "custom-search-secret-v1")
+                .put("allowInsecureHttp", false);
+
+        MusicSearchTarget.Target target = MusicSearchTarget.resolveSources(
+                config,
+                secretRef -> {
+                    assertEquals("custom-search-secret-v1", secretRef);
+                    return "custom-secret";
+                }
+        );
+
+        assertEquals("https://custom.example.test/api/v1/music/sources", target.endpoint.toString());
+        assertEquals("custom-secret", target.secret);
+    }
+
+    @Test
     public void customRejectsUnknownAdapterAndNonRootUrl() throws Exception {
         JSONObject unknownAdapter = new JSONObject()
                 .put("adapterId", "unknown")

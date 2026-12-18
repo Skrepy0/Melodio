@@ -1,0 +1,237 @@
+import type { SearchMode } from '@/services/search/session'
+
+export interface MusicSourceDefinition {
+  sourceId: string
+  name: string
+  icon: string
+  displayName: {
+    'zh-CN': string
+    'en-US': string
+  }
+}
+
+export interface SearchSourceSnapshot {
+  mode: SearchMode
+  targetVersion: number
+  sources: ReadonlyArray<{
+    sourceId: string
+    name: string
+  }>
+  enabledSourceIds: ReadonlyArray<string>
+}
+
+export type EmbeddedSourceStatus =
+  | 'declared'
+  | 'adapted'
+  | 'verified-search'
+  | 'verified-media'
+  | 'unavailable'
+
+export interface EmbeddedSourceCapability {
+  status: EmbeddedSourceStatus
+  reason: string
+}
+
+// Keep this allowlist conservative: an entry must have an in-app adapter before
+// it can enter an executable embedded snapshot. Device media verification is
+// tracked separately and must not be inferred from this capability boundary.
+export const EMBEDDED_SOURCE_CAPABILITIES: Record<string, EmbeddedSourceCapability> = {
+  Migu: {
+    status: 'adapted',
+    reason: 'Embedded Migu adapter is present; device media verification is pending.',
+  },
+  FiveSing: {
+    status: 'declared',
+    reason: 'FiveSing adapter is isolated but has not passed in-app device verification.',
+  },
+}
+
+export const isEmbeddedSourceExecutable = (sourceId: string): boolean => {
+  const status = EMBEDDED_SOURCE_CAPABILITIES[sourceId]?.status
+  return status === 'adapted' || status === 'verified-search' || status === 'verified-media'
+}
+
+type UnknownRecord = Record<string, unknown>
+export const SOURCE_TEXT_MAX_LENGTH = 128
+export const SOURCE_ICON_MAX_LENGTH = 256
+
+const isRecord = (value: unknown): value is UnknownRecord =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const hasControlCharacter = (value: string): boolean =>
+  [...value].some((character) => {
+    const code = character.charCodeAt(0)
+    return code < 0x20 || code === 0x7f
+  })
+
+const normalizeText = (value: unknown, field: string, maxLength: number): string => {
+  if (typeof value !== 'string' || !value.trim()) {
+    throw new Error(`Invalid music source ${field}`)
+  }
+  const normalized = value.trim()
+  if (hasControlCharacter(normalized)) {
+    throw new Error(`Invalid music source ${field}: control character is not allowed`)
+  }
+  if (normalized.length > maxLength) {
+    throw new Error(`Invalid music source ${field}: length exceeds ${maxLength}`)
+  }
+  return normalized
+}
+
+const requiredText = (value: unknown, field: string): string =>
+  normalizeText(value, field, SOURCE_TEXT_MAX_LENGTH)
+
+const optionalText = (value: unknown, field: string, maxLength: number): string => {
+  if (value === undefined || value === null) return ''
+  if (typeof value !== 'string') {
+    throw new Error(`Invalid music source ${field}`)
+  }
+  const normalized = value.trim()
+  if (hasControlCharacter(normalized)) {
+    throw new Error(`Invalid music source ${field}: control character is not allowed`)
+  }
+  if (normalized.length > maxLength) {
+    throw new Error(`Invalid music source ${field}: length exceeds ${maxLength}`)
+  }
+  return normalized
+}
+
+export const normalizeMusicSourceDefinition = (value: unknown): MusicSourceDefinition => {
+  if (!isRecord(value) || !isRecord(value.displayName)) {
+    throw new Error('Invalid music source definition')
+  }
+
+  return {
+    sourceId: requiredText(value.sourceId, 'sourceId'),
+    name: requiredText(value.name, 'name'),
+    icon: optionalText(value.icon, 'icon', SOURCE_ICON_MAX_LENGTH),
+    displayName: {
+      'zh-CN': requiredText(value.displayName['zh-CN'], 'displayName.zh-CN'),
+      'en-US': requiredText(value.displayName['en-US'], 'displayName.en-US'),
+    },
+  }
+}
+
+export const validateSourceDefinitions = (values: unknown): MusicSourceDefinition[] => {
+  if (!Array.isArray(values)) {
+    throw new Error('Music source definitions must be an array')
+  }
+
+  const normalized = values.map(normalizeMusicSourceDefinition)
+  const sourceIds = new Set<string>()
+  const names = new Set<string>()
+
+  for (const definition of normalized) {
+    if (sourceIds.has(definition.sourceId)) {
+      throw new Error(`Duplicate music sourceId: ${definition.sourceId}`)
+    }
+    if (names.has(definition.name)) {
+      throw new Error(`Duplicate music source name: ${definition.name}`)
+    }
+    sourceIds.add(definition.sourceId)
+    names.add(definition.name)
+  }
+
+  return normalized
+}
+
+export const mergeSourceDefinitions = (
+  remoteValues: unknown,
+  manualValues: unknown
+): MusicSourceDefinition[] => {
+  const remote = validateSourceDefinitions(remoteValues)
+  const manual = validateSourceDefinitions(manualValues)
+  const remoteIds = new Set(remote.map((definition) => definition.sourceId))
+  const merged = [...remote, ...manual.filter((definition) => !remoteIds.has(definition.sourceId))]
+
+  return validateSourceDefinitions(merged)
+}
+
+export const addManualSource = (values: unknown, candidate: unknown): MusicSourceDefinition[] =>
+  validateSourceDefinitions([...validateSourceDefinitions(values), candidate])
+
+export const updateManualSource = (
+  values: unknown,
+  originalSourceId: string,
+  candidate: unknown
+): MusicSourceDefinition[] => {
+  const normalized = validateSourceDefinitions(values)
+  const sourceId = requiredText(originalSourceId, 'sourceId')
+  const index = normalized.findIndex((source) => source.sourceId === sourceId)
+  if (index < 0) {
+    throw new Error(`Manual music source not found: ${sourceId}`)
+  }
+
+  const next = [...normalized]
+  next[index] = normalizeMusicSourceDefinition(candidate)
+  return validateSourceDefinitions(next)
+}
+
+export const removeManualSource = (values: unknown, sourceId: string): MusicSourceDefinition[] => {
+  const normalized = validateSourceDefinitions(values)
+  const normalizedSourceId = requiredText(sourceId, 'sourceId')
+  return normalized.filter((source) => source.sourceId !== normalizedSourceId)
+}
+
+const normalizeSearchSource = (
+  value: Pick<MusicSourceDefinition, 'sourceId' | 'name'>
+): { sourceId: string; name: string } => {
+  const sourceId = requiredText(value.sourceId, 'sourceId')
+  const name = requiredText(value.name, 'name')
+  return { sourceId, name }
+}
+
+export const createSearchSourceSnapshot = (
+  mode: SearchMode,
+  values: Array<Pick<MusicSourceDefinition, 'sourceId' | 'name'>>,
+  enabledSourceIds: string[],
+  targetVersion = 1
+): SearchSourceSnapshot => {
+  const normalized = values.map(normalizeSearchSource)
+  const sourceIds = new Set<string>()
+  const names = new Set<string>()
+
+  for (const source of normalized) {
+    if (sourceIds.has(source.sourceId)) {
+      throw new Error(`Duplicate search sourceId: ${source.sourceId}`)
+    }
+    if (names.has(source.name)) {
+      throw new Error(`Duplicate search source name: ${source.name}`)
+    }
+    sourceIds.add(source.sourceId)
+    names.add(source.name)
+  }
+
+  const executable =
+    mode === 'embedded'
+      ? normalized.filter((source) => isEmbeddedSourceExecutable(source.sourceId))
+      : normalized
+  const executableIds = new Set(executable.map((source) => source.sourceId))
+  const enabled = [
+    ...new Set(
+      enabledSourceIds
+        .filter((sourceId) => typeof sourceId === 'string')
+        .map((sourceId) => sourceId.trim())
+        .filter((sourceId) => executableIds.has(sourceId))
+    ),
+  ]
+  const enabledSet = new Set(enabled)
+  const sources = executable
+    .filter((source) => enabledSet.has(source.sourceId))
+    .map((source) => Object.freeze({ ...source }))
+
+  return Object.freeze({
+    mode,
+    targetVersion,
+    sources: Object.freeze(sources),
+    enabledSourceIds: Object.freeze(enabled),
+  })
+}
+
+export const cloneSearchSourceSnapshot = (snapshot: SearchSourceSnapshot): SearchSourceSnapshot =>
+  createSearchSourceSnapshot(
+    snapshot.mode,
+    snapshot.sources.map((source) => ({ ...source })),
+    [...snapshot.enabledSourceIds],
+    snapshot.targetVersion
+  )

@@ -131,7 +131,12 @@ describe('OnlineSearchPage', () => {
       expect.anything(),
       expect.anything(),
       expect.anything(),
-      expect.any(Function)
+      expect.any(Function),
+      expect.objectContaining({
+        mode: 'embedded',
+        sources: expect.any(Array),
+        enabledSourceIds: expect.any(Array),
+      })
     )
     expect(router.replace).toHaveBeenCalledWith({ path: '/search', query: {}, hash: '' })
   })

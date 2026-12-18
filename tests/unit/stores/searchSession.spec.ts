@@ -119,6 +119,45 @@ describe('search store request isolation', () => {
     expect(options.clients).toEqual(['a'])
   })
 
+  it('freezes the provider mode before listener registration yields', async () => {
+    const officialSearch = mockMethod('MusicSigner', 'search', async () => ({ status: 'done' }))
+    const embeddedSearch = mockMethod('EmbeddedPython', 'search', async () => ({ status: 'done' }))
+
+    const task = store.search('song', ['MiguMusicClient'], 5, 10, 30, translate)
+    setSearchMode('embedded')
+    await task
+
+    expect(officialSearch).toHaveBeenCalledOnce()
+    expect(embeddedSearch).not.toHaveBeenCalled()
+    expect((officialSearch.mock.calls[0] as unknown as [{ clients: string[] }])[0]).toMatchObject({
+      clients: ['MiguMusicClient'],
+    })
+  })
+
+  it('uses an immutable source snapshot for mode and provider names', async () => {
+    const officialSearch = mockMethod('MusicSigner', 'search', async () => ({ status: 'done' }))
+    const embeddedSearch = mockMethod('EmbeddedPython', 'search', async () => ({ status: 'done' }))
+    const snapshot = {
+      mode: 'embedded',
+      targetVersion: 1,
+      sources: [{ sourceId: 'Migu', name: 'MiguMusicClient' }],
+      enabledSourceIds: ['Migu'],
+    }
+    const search = store.search as unknown as (...args: any[]) => Promise<void>
+
+    const task = search('song', ['LegacyMusicClient'], 5, 10, 30, translate, snapshot)
+    snapshot.mode = 'official'
+    snapshot.sources[0].name = 'ChangedMusicClient'
+    snapshot.enabledSourceIds.push('changed')
+    await task
+
+    expect(officialSearch).not.toHaveBeenCalled()
+    expect(embeddedSearch).toHaveBeenCalledOnce()
+    expect((embeddedSearch.mock.calls[0] as unknown as [{ clients: string[] }])[0]).toMatchObject({
+      clients: ['MiguMusicClient'],
+    })
+  })
+
   it('treats legacy cancellation errors as cancellation', async () => {
     mockMethod('MusicSigner', 'search', async () => {
       throw new Error('stream was reset: CANCEL')

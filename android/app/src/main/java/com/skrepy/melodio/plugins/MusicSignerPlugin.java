@@ -17,6 +17,8 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.IOException;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -37,7 +39,10 @@ public class MusicSignerPlugin extends Plugin {
     private static volatile MusicSignerPlugin instance = null;
     private volatile okhttp3.Call currentCall = null;
     private volatile String currentRequestId = null;
+    private volatile okhttp3.Call currentSourceDiscoveryCall = null;
+    private volatile String currentSourceDiscoveryRequestId = null;
     private SearchCredentialStore credentialStore;
+    private static final int MAX_SOURCE_DISCOVERY_RESPONSE_BYTES = 1024 * 1024;
 
     /**
      * Called from MainActivity.onRenderProcessGone to stop all native-to-JS
@@ -63,6 +68,10 @@ public class MusicSignerPlugin extends Plugin {
         if (currentCall != null) {
             currentCall.cancel();
             currentCall = null;
+        }
+        if (currentSourceDiscoveryCall != null) {
+            currentSourceDiscoveryCall.cancel();
+            currentSourceDiscoveryCall = null;
         }
     }
 
@@ -260,6 +269,157 @@ public class MusicSignerPlugin extends Plugin {
         pluginCall.resolve();
     }
 
+    @PluginMethod
+    public void discoverSources(PluginCall pluginCall) {
+        if (currentSourceDiscoveryCall != null && !currentSourceDiscoveryCall.isCanceled()) {
+            currentSourceDiscoveryCall.cancel();
+            currentSourceDiscoveryCall = null;
+        }
+
+        final String requestId = pluginCall.getString("requestId");
+        if (requestId == null || requestId.isEmpty()) {
+            pluginCall.reject("Missing requestId");
+            return;
+        }
+
+        final JSONObject customConfig = pluginCall.getObject("custom");
+        final MusicSearchTarget.Target target;
+        try {
+            target = MusicSearchTarget.resolveSources(customConfig, credentialStore::readSecret);
+        } catch (Exception error) {
+            pluginCall.reject(error.getMessage() == null
+                    ? "Invalid source discovery configuration"
+                    : error.getMessage());
+            return;
+        }
+
+        long timestamp = System.currentTimeMillis() / 1000;
+        String nonce = "cap_" + System.currentTimeMillis() + "_" + (int) (Math.random() * 10000);
+        String signStr = sourceDiscoverySignatureInput(timestamp, nonce);
+        String signature = hmacSha256(target.secret, signStr);
+
+        Request request = new Request.Builder()
+                .url(target.endpoint)
+                .addHeader("X-Timestamp", String.valueOf(timestamp))
+                .addHeader("X-Nonce", nonce)
+                .addHeader("X-Signature", signature)
+                .build();
+        int totalTimeOut = Math.max(1, Objects.requireNonNull(pluginCall.getInt("totalTimeOut", 30)));
+        OkHttpClient client = new OkHttpClient.Builder()
+                .callTimeout(totalTimeOut, TimeUnit.SECONDS)
+                .connectTimeout(totalTimeOut, TimeUnit.SECONDS)
+                .readTimeout(totalTimeOut, TimeUnit.SECONDS)
+                .writeTimeout(30, TimeUnit.SECONDS)
+                .build();
+
+        final okhttp3.Call call = client.newCall(request);
+        currentSourceDiscoveryCall = call;
+        currentSourceDiscoveryRequestId = requestId;
+
+        call.enqueue(new okhttp3.Callback() {
+            @Override
+            public void onFailure(@NonNull okhttp3.Call okCall, @NonNull IOException error) {
+                if (okCall.isCanceled()) {
+                    resolveSourceDiscovery(pluginCall, requestId, "cancelled", new JSONArray());
+                } else {
+                    pluginCall.reject("Network error");
+                }
+                clearSourceDiscoveryCall(okCall);
+            }
+
+            @Override
+            public void onResponse(@NonNull okhttp3.Call okCall, @NonNull okhttp3.Response response) {
+                try {
+                    if (okCall.isCanceled()) {
+                        resolveSourceDiscovery(pluginCall, requestId, "cancelled", new JSONArray());
+                        return;
+                    }
+                    if (response.code() == 404) {
+                        resolveSourceDiscovery(pluginCall, requestId, "unsupported", new JSONArray());
+                        return;
+                    }
+                    if (!response.isSuccessful()) {
+                        String errorBody = readResponseBody(response.body());
+                        pluginCall.reject(sanitizeHttpError(response.code(), errorBody));
+                        return;
+                    }
+
+                    String responseBody = readResponseBody(response.body());
+                    JSONObject payload = new JSONObject(responseBody);
+                    JSONArray sources = payload.optJSONArray("sources");
+                    if (sources == null) {
+                        pluginCall.reject("Invalid source discovery response");
+                        return;
+                    }
+                    resolveSourceDiscovery(pluginCall, requestId, "succeeded", sources);
+                } catch (JSONException error) {
+                    pluginCall.reject("Invalid source discovery response");
+                } catch (IOException error) {
+                    pluginCall.reject("Invalid source discovery response");
+                } finally {
+                    response.close();
+                    clearSourceDiscoveryCall(okCall);
+                }
+            }
+        });
+    }
+
+    @PluginMethod
+    public void cancelSourceDiscovery(PluginCall pluginCall) {
+        String requestId = pluginCall.getString("requestId");
+        if (requestId != null && requestId.equals(currentSourceDiscoveryRequestId)
+                && currentSourceDiscoveryCall != null && !currentSourceDiscoveryCall.isCanceled()) {
+            currentSourceDiscoveryCall.cancel();
+            currentSourceDiscoveryCall = null;
+        }
+        pluginCall.resolve();
+    }
+
+    private void clearSourceDiscoveryCall(okhttp3.Call call) {
+        if (currentSourceDiscoveryCall == call) {
+            currentSourceDiscoveryCall = null;
+            currentSourceDiscoveryRequestId = null;
+        }
+    }
+
+    private void resolveSourceDiscovery(
+            PluginCall pluginCall,
+            String requestId,
+            String status,
+            JSONArray sources
+    ) {
+        Bridge bridge = getBridge();
+        if (webViewDestroyed || (bridge != null && bridge.isRendererDestroyed)) return;
+        JSObject result = new JSObject();
+        result.put("requestId", requestId);
+        result.put("status", status);
+        result.put("sources", sources);
+        pluginCall.resolve(result);
+    }
+
+    private static String readResponseBody(okhttp3.ResponseBody body) throws IOException {
+        if (body == null) {
+            throw new IOException("Empty response");
+        }
+        if (body.contentLength() > MAX_SOURCE_DISCOVERY_RESPONSE_BYTES) {
+            throw new IOException("Response too large");
+        }
+        try (InputStream input = body.byteStream();
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[8192];
+            int total = 0;
+            int read;
+            while ((read = input.read(buffer)) != -1) {
+                total += read;
+                if (total > MAX_SOURCE_DISCOVERY_RESPONSE_BYTES) {
+                    throw new IOException("Response too large");
+                }
+                output.write(buffer, 0, read);
+            }
+            return output.toString(StandardCharsets.UTF_8.name());
+        }
+    }
+
     private void resolveSearch(PluginCall pluginCall, String requestId, String status) {
         Bridge bridge = getBridge();
         if (webViewDestroyed || (bridge != null && bridge.isRendererDestroyed)) return;
@@ -317,5 +477,8 @@ public class MusicSignerPlugin extends Plugin {
         return message.toString();
     }
 
+    static String sourceDiscoverySignatureInput(long timestamp, String nonce) {
+        return "GET&" + MusicSearchTarget.SOURCES_PATH + "&&" + timestamp + "&" + nonce;
+    }
 
 }

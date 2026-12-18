@@ -4,6 +4,13 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urljoin
 from urllib.request import Request, urlopen
 
+import musicdl
+from musicdl.modules.sources.migu import Migu
+
+
+if musicdl.__version__ != "2.3.0":
+    raise RuntimeError("Embedded Migu requires musicdl 2.3.0")
+
 
 SOURCE = 'MiguMusicClient'
 SEARCH_URL = 'https://c.musicapp.migu.cn/v1.0/content/search_all.do?'
@@ -191,14 +198,14 @@ def _song(result: dict[str, object], timeout: float) -> dict[str, object] | None
     }
 
 
-def search(keyword: str, limit: int = 5, timeout: float = 15.0) -> str:
+def _search_online(keyword: str, limit: int = 5, timeout: float = 15.0) -> list[dict[str, object]]:
     payload, _ = _request_json(_search_url(keyword.strip(), limit), HEADERS, timeout)
     if not isinstance(payload, dict):
-        return '[]'
+        return []
     song_data = payload.get('songResultData')
     results = song_data.get('result') if isinstance(song_data, dict) else []
     if not isinstance(results, list):
-        return '[]'
+        return []
 
     songs = []
     for result in results[: max(1, min(limit, 50))]:
@@ -210,4 +217,49 @@ def search(keyword: str, limit: int = 5, timeout: float = 15.0) -> str:
             parsed = None
         if parsed and parsed['name'] and parsed['identifier']:
             songs.append(parsed)
-    return json.dumps(songs, ensure_ascii=False)
+    return songs
+
+
+def _to_library_song(item: dict[str, object]) -> dict[str, object]:
+    return {
+        'source': 'migu',
+        'songid': item.get('identifier', ''),
+        'songname': item.get('name', ''),
+        'singers': item.get('singers', ''),
+        'album': item.get('album', ''),
+        'download_url': item.get('download_url'),
+        'lyric': item.get('lyric'),
+        'filesize': '',
+        'file_size_bytes': item.get('file_size_bytes', 0),
+        'ext': item.get('ext', 'mp3'),
+        'duration': item.get('duration', 0),
+        'cover_url': item.get('cover_url'),
+        'download_url_status': item.get('download_url_status'),
+    }
+
+
+class EmbeddedMigu(Migu):
+    """musicdl 2.3.0 Migu client with compatibility overrides for its current API."""
+
+    def __init__(self, limit: int = 5, timeout: float = 15.0, **kwargs):
+        bounded_limit = max(1, min(int(limit), 50))
+        self._timeout = max(0.1, float(timeout))
+        config = {
+            'logfilepath': '',
+            'proxies': {},
+            'savedir': '',
+            'search_size_per_source': bounded_limit,
+        }
+        super().__init__(config, None, **kwargs)
+
+    def search(self, keyword, disable_print=True):
+        del disable_print
+        limit = int(self.config.get('search_size_per_source', 5))
+        return [
+            _to_library_song(item)
+            for item in _search_online(str(keyword or ''), limit, self._timeout)
+        ]
+
+
+def search(keyword: str, limit: int = 5, timeout: float = 15.0) -> str:
+    return json.dumps(_search_online(keyword, limit, timeout), ensure_ascii=False)

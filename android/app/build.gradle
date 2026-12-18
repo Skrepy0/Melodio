@@ -66,6 +66,14 @@ chaquopy {
         if (chaquopyBuildPython) {
             buildPython chaquopyBuildPython
         }
+        pip {
+            options '--timeout', '10', '--retries', '0', '--disable-pip-version-check', '--no-cache-dir', '--no-index'
+            options '--find-links', rootProject.file('python-deps/wheelhouse').absolutePath
+            install 'musicdl==2.3.0'
+            install 'click==8.1.8'
+            install rootProject.file('python-deps/wheelhouse/repaired/alive_progress-3.2.0-py3-none-any.whl').absolutePath
+            install 'pycryptodome==3.21.0'
+        }
     }
 }
 

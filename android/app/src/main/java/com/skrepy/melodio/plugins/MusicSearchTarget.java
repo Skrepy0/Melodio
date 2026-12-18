@@ -8,6 +8,7 @@ import okhttp3.HttpUrl;
 final class MusicSearchTarget {
     static final String OFFICIAL_BASE_URL = "https://api-melodio.skrepy.dpdns.org";
     static final String SEARCH_PATH = "/api/v1/music/search_stream";
+    static final String SOURCES_PATH = "/api/v1/music/sources";
     static final String CUSTOM_ADAPTER_ID = "melodio-v1";
 
     interface SecretReader {
@@ -39,6 +40,21 @@ final class MusicSearchTarget {
         if (!"custom".equals(mode)) {
             throw new IllegalArgumentException("Unsupported search mode");
         }
+        return resolveCustom(customConfig, secretReader, SEARCH_PATH);
+    }
+
+    static Target resolveSources(
+            JSONObject customConfig,
+            SecretReader secretReader
+    ) throws Exception {
+        return resolveCustom(customConfig, secretReader, SOURCES_PATH);
+    }
+
+    private static Target resolveCustom(
+            JSONObject customConfig,
+            SecretReader secretReader,
+            String path
+    ) throws Exception {
         if (customConfig == null) {
             throw new IllegalArgumentException("Custom search config is required");
         }
@@ -83,6 +99,6 @@ final class MusicSearchTarget {
             throw new IllegalArgumentException("Custom search credential is not configured");
         }
 
-        return new Target(baseUrl.newBuilder().addPathSegments(SEARCH_PATH.substring(1)).build(), secret);
+        return new Target(baseUrl.newBuilder().addPathSegments(path.substring(1)).build(), secret);
     }
 }

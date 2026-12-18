@@ -41,4 +41,12 @@ public class MusicSignerErrorTest {
                 MusicSignerPlugin.sanitizeHttpError(400, "{\"code\":\"secret-value\"}")
         );
     }
+
+    @Test
+    public void signsSourceDiscoveryWithAnEmptyCanonicalQuery() {
+        assertEquals(
+                "GET&/api/v1/music/sources&&1700000000&nonce-1",
+                MusicSignerPlugin.sourceDiscoverySignatureInput(1700000000L, "nonce-1")
+        );
+    }
 }

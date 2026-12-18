@@ -44,7 +44,9 @@ const onAdvancedToggle = (event: Event) => {
   const details = event.currentTarget as HTMLDetailsElement
   if (!details.open) return
   requestAnimationFrame(() => {
-    details.scrollIntoView({ block: 'start', behavior: 'auto' })
+    if (typeof details.scrollIntoView === 'function') {
+      details.scrollIntoView({ block: 'start', behavior: 'auto' })
+    }
   })
 }
 </script>

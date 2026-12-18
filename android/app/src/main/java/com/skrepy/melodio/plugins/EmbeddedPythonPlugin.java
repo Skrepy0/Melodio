@@ -12,8 +12,10 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 import org.json.JSONArray;
-import org.json.JSONException;
+import org.json.JSONObject;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -21,7 +23,7 @@ import java.util.concurrent.Future;
 @CapacitorPlugin(name = "EmbeddedPython")
 public class EmbeddedPythonPlugin extends Plugin {
 
-    private static final String SOURCE = "MiguMusicClient";
+    private static final String SOURCE = EmbeddedSourceAvailability.MIGU_SOURCE;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private volatile Future<?> currentTask;
     private volatile PluginCall currentCall;
@@ -62,10 +64,11 @@ public class EmbeddedPythonPlugin extends Plugin {
         currentCall = call;
 
         JSONArray clients = call.getArray("clients");
-        if (!containsClient(clients, SOURCE)) {
+        if (!EmbeddedSourceAvailability.hasExecutableSource(clients)) {
             resolveCurrent("done");
             return;
         }
+        List<String> sourceNames = readSourceNames(clients);
 
         int limit = call.getInt("limit", 5);
         int timeout = call.getInt("totalTimeOut", 30);
@@ -76,17 +79,24 @@ public class EmbeddedPythonPlugin extends Plugin {
                     Python.start(new AndroidPlatform(getContext()));
                 }
                 String raw = Python.getInstance()
-                        .getModule("embedded_migu")
-                        .callAttr("search", keyword, limit, (double) timeout)
+                        .getModule("embedded_search")
+                        .callAttr("search", sourceNames, keyword, limit, (double) timeout)
                         .toString();
                 if (!isCurrent(requestId, call)) return;
-                JSONArray items = new JSONArray(raw);
+                JSONObject response = new JSONObject(raw);
+                JSONArray items = response.optJSONArray("items");
+                if (items == null) items = new JSONArray();
                 if (items.length() > 0) {
                     JSObject partial = new JSObject();
                     partial.put("requestId", requestId);
                     partial.put("source", SOURCE);
                     partial.put("items", items);
                     notifyListeners("searchPartial", partial);
+                }
+                if (items.length() == 0 && hasFailedSource(response.optJSONArray("sources"))) {
+                    call.reject("Embedded source failed");
+                    clearCurrent(requestId, call);
+                    return;
                 }
                 resolveCurrent("done");
             } catch (Exception error) {
@@ -135,20 +145,27 @@ public class EmbeddedPythonPlugin extends Plugin {
         }
     }
 
-    private boolean isCurrent(String requestId, PluginCall call) {
-        return requestId.equals(currentRequestId) && currentCall == call;
+    private List<String> readSourceNames(JSONArray clients) {
+        List<String> names = new ArrayList<>();
+        if (clients == null) return names;
+        for (int index = 0; index < clients.length(); index++) {
+            String name = clients.optString(index, "").trim();
+            if (!name.isEmpty() && !names.contains(name)) names.add(name);
+        }
+        return names;
     }
 
-    private boolean containsClient(JSONArray clients, String target) {
-        if (clients == null || clients.length() == 0) return true;
-        for (int index = 0; index < clients.length(); index++) {
-            try {
-                if (target.equals(clients.getString(index))) return true;
-            } catch (JSONException ignored) {
-                // Ignore malformed client entries and continue with valid ones.
-            }
+    private boolean hasFailedSource(JSONArray sources) {
+        if (sources == null) return false;
+        for (int index = 0; index < sources.length(); index++) {
+            JSONObject source = sources.optJSONObject(index);
+            if (source != null && "failed".equals(source.optString("state"))) return true;
         }
         return false;
+    }
+
+    private boolean isCurrent(String requestId, PluginCall call) {
+        return requestId.equals(currentRequestId) && currentCall == call;
     }
 
     @Override

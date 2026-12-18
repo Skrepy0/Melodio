@@ -5,6 +5,10 @@ import type { PluginListenerHandle } from '@capacitor/core'
 import { createSearchSession, type SearchOutcome } from '@/services/search/session'
 import { getSearchProviderSelection, type SearchProvider } from '@/services/search/provider'
 import type { SearchMode } from '@/services/search/session'
+import {
+  cloneSearchSourceSnapshot,
+  type SearchSourceSnapshot,
+} from '@/services/search/sourceCatalog'
 
 import { parseSearchError } from '@/utils/functions'
 
@@ -74,13 +78,17 @@ export const useSearchStore = defineStore('search', () => {
     limit: number,
     eachSongTimeOut: number,
     totalTimeOut: number,
-    t: any
+    t: any,
+    sourceSnapshot?: SearchSourceSnapshot
   ) => {
     // 如果已有搜索进行中，先取消
     cleanupSearch()
 
     const requestId = `${Date.now()}-${++requestSequence}`
-    const frozenClients = [...new Set(clients)]
+    const frozenSnapshot = sourceSnapshot ? cloneSearchSourceSnapshot(sourceSnapshot) : null
+    const frozenClients = frozenSnapshot
+      ? frozenSnapshot.sources.map((source) => source.name)
+      : [...new Set(clients)]
     const session = createSearchSession(requestId, frozenClients)
     const listeners: PluginListenerHandle[] = []
     let stop!: (reason: 'cancelled' | 'timed-out') => void
@@ -134,7 +142,7 @@ export const useSearchStore = defineStore('search', () => {
     pushSearchHistory(keyword)
 
     try {
-      const selection = getSearchProviderSelection()
+      const selection = getSearchProviderSelection(frozenSnapshot?.mode)
       provider = selection.provider
       providerMode = selection.mode
       const listener = await provider.addListener('searchPartial', (data) => {
