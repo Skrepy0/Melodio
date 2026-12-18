@@ -39,6 +39,14 @@ const goToSearchModeSettings = () => {
 }
 
 const checked = (event: Event) => (event.target as HTMLInputElement).checked
+
+const onAdvancedToggle = (event: Event) => {
+  const details = event.currentTarget as HTMLDetailsElement
+  if (!details.open) return
+  requestAnimationFrame(() => {
+    details.scrollIntoView({ block: 'start', behavior: 'auto' })
+  })
+}
 </script>
 <template>
   <ion-page>
@@ -83,7 +91,7 @@ const checked = (event: Event) => (event.target as HTMLInputElement).checked
             icon="fluent:sound-source-24-regular"
           />
         </section>
-        <details class="settings-group advanced-settings">
+        <details class="settings-group advanced-settings" @toggle="onAdvancedToggle">
           <summary class="group-title">{{ $t('settings.sections.advanced') }}</summary>
           <InputBox
             v-model="musicClientLimitation"

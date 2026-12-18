@@ -115,11 +115,16 @@ const ONLINE_SONGS = [
   },
 ]
 
+const EMBEDDED_ONLINE_SONGS = ONLINE_SONGS.map((song) => ({
+  ...song,
+  source: 'MiguMusicClient',
+}))
+
 /** Methods that receive a callback rather than returning a promise. */
 const CALLBACK_METHODS = new Set(['addListener', 'removeListener'])
 
 /** Plugins that need the event-listener bridge. */
-const EVENT_PLUGINS = new Set(['NativeAudio', 'Downloader', 'MusicSigner'])
+const EVENT_PLUGINS = new Set(['NativeAudio', 'Downloader', 'MusicSigner', 'EmbeddedPython'])
 
 /**
  * Install the shared web stubs on the current window. Called from
@@ -223,13 +228,28 @@ function installNativeStubs(win: any) {
       }),
     },
     MusicSigner: {
-      search: async () => {
-        emit('MusicSigner', 'searchPartial', { source: 'Kuwo', items: ONLINE_SONGS })
-        emit('MusicSigner', 'searchDone', {})
+      search: async (options: any = {}) => {
+        emit('MusicSigner', 'searchPartial', {
+          requestId: options.requestId,
+          source: 'Kuwo',
+          items: ONLINE_SONGS,
+        })
+        emit('MusicSigner', 'searchDone', { requestId: options.requestId })
         return { items: ONLINE_SONGS, total: ONLINE_SONGS.length }
       },
       cancelSearch: noop,
       removeAllListeners: async () => listeners.clear(),
+    },
+    EmbeddedPython: {
+      search: async (options: any = {}) => {
+        emit('EmbeddedPython', 'searchPartial', {
+          requestId: options.requestId,
+          source: 'MiguMusicClient',
+          items: EMBEDDED_ONLINE_SONGS,
+        })
+        return { requestId: options.requestId, status: 'done' }
+      },
+      cancelSearch: noop,
     },
     SystemBar: { setTheme: async () => ({ success: true }) },
   }
