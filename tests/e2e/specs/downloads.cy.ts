@@ -69,8 +69,14 @@ describe('Download manager', () => {
     cy.get('.download-task-item').eq(0).find('.title').should('have.text', 'Downloading Song')
     cy.get('.download-task-item').eq(0).find('.progress-value').should('have.text', '42%')
     cy.get('.download-task-item').eq(0).find('.status').should('have.text', '已暂停')
-    cy.get('.download-task-item').eq(0).find('.action-btn:not(.cancel-btn)').should('have.text', '继续')
-    cy.get('.download-task-item').eq(1).find('.action-btn:not(.cancel-btn)').should('have.text', '继续')
+    cy.get('.download-task-item')
+      .eq(0)
+      .find('.action-btn:not(.cancel-btn)')
+      .should('have.text', '继续')
+    cy.get('.download-task-item')
+      .eq(1)
+      .find('.action-btn:not(.cancel-btn)')
+      .should('have.text', '继续')
   })
 
   it('pauses a downloading task', () => {
