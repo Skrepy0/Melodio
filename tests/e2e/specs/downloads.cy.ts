@@ -69,8 +69,8 @@ describe('Download manager', () => {
     cy.get('.download-task-item').eq(0).find('.title').should('have.text', 'Downloading Song')
     cy.get('.download-task-item').eq(0).find('.progress-value').should('have.text', '42%')
     cy.get('.download-task-item').eq(0).find('.status').should('have.text', '已暂停')
-    cy.get('.download-task-item').eq(0).find('.action-btn').should('have.text', '继续')
-    cy.get('.download-task-item').eq(1).find('.action-btn').should('have.text', '继续')
+    cy.get('.download-task-item').eq(0).find('.action-btn:not(.cancel-btn)').should('have.text', '继续')
+    cy.get('.download-task-item').eq(1).find('.action-btn:not(.cancel-btn)').should('have.text', '继续')
   })
 
   it('pauses a downloading task', () => {
@@ -81,13 +81,13 @@ describe('Download manager', () => {
       resumeDownload: () => new Promise(() => {}),
     })
 
-    cy.get('.download-task-item .action-btn').should('have.text', '继续').click()
+    cy.get('.download-task-item .action-btn:not(.cancel-btn)').should('have.text', '继续').click()
     cy.get('.download-task-item .status').should('have.text', '下载中')
-    cy.get('.download-task-item .action-btn').should('have.text', '暂停').click()
+    cy.get('.download-task-item .action-btn:not(.cancel-btn)').should('have.text', '暂停').click()
 
     cy.get('.toast').should('contain', '下载已暂停')
     cy.get('.download-task-item .status').should('have.text', '已暂停')
-    cy.get('.download-task-item .action-btn').should('have.text', '继续')
+    cy.get('.download-task-item .action-btn:not(.cancel-btn)').should('have.text', '继续')
     cy.window().then((win) => {
       const tasks = JSON.parse(win.localStorage.getItem('downloadTasks') || '[]')
       expect(tasks[0].status).to.eq('paused')
@@ -97,7 +97,7 @@ describe('Download manager', () => {
   it('resumes a paused task and moves it to history', () => {
     visitApp('/downloads', { downloadTasks: [pausedTask] })
 
-    cy.get('.download-task-item .action-btn').click()
+    cy.get('.download-task-item .action-btn:not(.cancel-btn)').click()
     cy.get('.toast').should('contain', '下载已继续')
     cy.get('.status-placeholder').should('contain', '当前没有下载任务')
     cy.window().then((win) => {
@@ -114,6 +114,18 @@ describe('Download manager', () => {
     cy.get('.download-history-item').should('have.length', 1)
     cy.get('.download-history-item').should('contain', 'Done Song')
     cy.get('.download-history-item').should('contain', '2.0 KB')
+  })
+
+  it('confirms cancellation and keeps a cancelled history record', () => {
+    visitApp('/downloads', { downloadTasks: [downloadingTask] })
+
+    cy.get('.download-task-item .cancel-btn').click()
+    cy.get('.confirm-btn.confirm').click()
+
+    cy.get('.status-placeholder').should('contain', '当前没有下载任务')
+    cy.get('.select-item').contains('已完成').click()
+    cy.get('.download-history-item').should('contain', 'Downloading Song')
+    cy.get('.download-history-item').should('contain', '已取消')
   })
 
   it('clears the history after confirmation', () => {

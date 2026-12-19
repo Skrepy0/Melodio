@@ -88,10 +88,13 @@ const onMenuItemSelect = computed(() => {
   }
   return () => {}
 })
+
+const isCurrent = computed(() => String(appStore.currentSong?.id) === String(props.song.identifier))
+const isPlaying = computed(() => appStore.getPlayData().isPlaying)
 </script>
 
 <template>
-  <div class="song-item" @click="onCardClick">
+  <div :class="{ current: isCurrent }" class="song-item" @click="onCardClick">
     <div class="song-cover">
       <img
         v-if="coverSrc && coverSrc !== DEFAULT_COVER && !isCoverLoading"
@@ -108,7 +111,10 @@ const onMenuItemSelect = computed(() => {
     </div>
 
     <div class="song-actions">
-      <span class="song-duration">{{ formatDuration(song.duration) }}</span>
+      <span v-if="isCurrent" :class="{ paused: !isPlaying }" class="equalizer" aria-hidden="true">
+        <i></i><i></i><i></i>
+      </span>
+      <span v-else class="song-duration">{{ formatDuration(song.duration) }}</span>
       <DropdownButton
         v-if="props.showOperations"
         v-model:visible="dropdownVisible"
@@ -132,6 +138,10 @@ const onMenuItemSelect = computed(() => {
   cursor: pointer;
   -webkit-user-select: none;
   user-select: none;
+
+  &.current {
+    background: var(--selection-bg);
+  }
 
   .song-cover {
     @include cover-thumbnail(var(--radius-sm), 44px);
@@ -172,6 +182,54 @@ const onMenuItemSelect = computed(() => {
       font-feature-settings: 'tnum';
       margin-right: var(--space-1);
     }
+
+    .equalizer {
+      display: inline-flex;
+      align-items: flex-end;
+      justify-content: center;
+      gap: 2px;
+      width: 24px;
+      height: 20px;
+      color: var(--primary-color);
+
+      i {
+        width: 3px;
+        height: 14px;
+        border-radius: var(--radius-pill);
+        background: currentColor;
+        animation: online-song-equalizer 0.9s ease-in-out infinite alternate;
+      }
+
+      i:nth-child(2) {
+        height: 9px;
+        animation-delay: -0.35s;
+      }
+
+      i:nth-child(3) {
+        height: 17px;
+        animation-delay: -0.6s;
+      }
+
+      &.paused i {
+        animation-play-state: paused;
+        opacity: 0.65;
+      }
+    }
+  }
+}
+
+@keyframes online-song-equalizer {
+  from {
+    transform: scaleY(0.55);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .equalizer i {
+    animation: none;
   }
 }
 </style>

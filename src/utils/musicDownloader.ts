@@ -142,6 +142,7 @@ function buildHistoryItem(task: DownloadTaskSnapshot): DownloadHistoryItem | nul
     localPath: task.localPath,
     size: task.size,
     completedAt: task.completedAt,
+    status: 'completed',
   }
 }
 
@@ -259,6 +260,29 @@ export async function pauseDownloadTask(taskId: string) {
   const appStore = useAppStore()
   const result = await Downloader.pauseDownload({ taskId })
   appStore.setDownloadTaskStatus(taskId, result.status)
+  return result
+}
+
+export async function cancelDownloadTask(taskId: string) {
+  const appStore = useAppStore()
+  const task = appStore.getDownloadTasks().find((item) => item.taskId === taskId)
+  if (!task) throw new Error('下载任务不存在')
+
+  const result = await Downloader.cancelDownload({ taskId })
+  appStore.removeDownloadTask(taskId)
+  appStore.appendDownloadHistory({
+    taskId: task.taskId,
+    songIdentifier: task.songIdentifier,
+    name: task.name,
+    singers: task.singers,
+    album: task.album,
+    ext: task.ext,
+    coverUrl: task.coverUrl,
+    localPath: task.localPath || '',
+    size: task.size || task.loaded,
+    completedAt: Date.now(),
+    status: 'cancelled',
+  })
   return result
 }
 

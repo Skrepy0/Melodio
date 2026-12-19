@@ -36,7 +36,12 @@ function formatBytes(bytes: number) {
     <div class="content">
       <div class="title">{{ item.name }}</div>
       <div class="subtitle">{{ item.singers || item.album }}</div>
-      <div class="meta-row tabular">{{ sizeText }} · {{ completedAtText }}</div>
+      <div class="meta-row tabular">
+        <span class="history-status">{{
+          $t(`downloads.status.${item.status || 'completed'}`)
+        }}</span>
+        <span>{{ sizeText }} · {{ completedAtText }}</span>
+      </div>
     </div>
   </div>
 </template>
@@ -99,5 +104,10 @@ function formatBytes(bytes: number) {
   font-size: var(--font-size-xs);
   color: var(--text-tertiary);
   font-variant-numeric: tabular-nums;
+}
+
+.history-status {
+  color: var(--text-secondary);
+  font-weight: var(--font-weight-medium);
 }
 </style>

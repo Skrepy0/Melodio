@@ -64,7 +64,7 @@ beforeEach(() => {
   // functions module participates in the store dependency graph, so an async
   // mock factory can deadlock module initialization in a standalone run.
   vi.spyOn(functions, 'fetchCoverFromWeb').mockResolvedValue(null)
-  vi.spyOn(functions, 'getCachedCover').mockReturnValue(null)
+  vi.spyOn(functions, 'getCachedCover').mockReturnValue('')
   mockMethod('Filesystem', 'getUri', async () => ({
     uri: 'file:///data/user/0/pkg/files/wallpaper.jpg',
   }))

@@ -11,7 +11,12 @@ import router from '@/router'
 import { useAppStore } from '@/stores/app'
 import { showConfirm } from '@/utils/createConfirm'
 import toast from '@/utils/createToast'
-import { pauseDownloadTask, resumeDownloadTask, retryDownloadTask } from '@/utils/musicDownloader'
+import {
+  cancelDownloadTask,
+  pauseDownloadTask,
+  resumeDownloadTask,
+  retryDownloadTask,
+} from '@/utils/musicDownloader'
 import { useI18n } from 'vue-i18n'
 import type { HorizontalSelectOption } from '@/utils/interface'
 
@@ -52,6 +57,23 @@ const onResume = async (taskId: string) => {
     toast.success(t('downloads.toast.resumed'))
   } catch (error: any) {
     toast.error(error?.message || t('downloads.toast.resumeFailed'))
+  }
+}
+
+const onCancel = async (taskId: string) => {
+  const confirmed = await showConfirm({
+    title: t('downloads.cancel.title'),
+    message: t('downloads.cancel.message'),
+    confirmText: t('downloads.cancel.confirm'),
+    cancelText: t('downloads.cancel.cancel'),
+  })
+  if (!confirmed) return
+
+  try {
+    await cancelDownloadTask(taskId)
+    toast.success(t('downloads.toast.cancelled'))
+  } catch (error: any) {
+    toast.error(error?.message || t('downloads.toast.cancelFailed'))
   }
 }
 
@@ -99,6 +121,7 @@ const clearHistory = async () => {
               @pause="onPause"
               @resume="onResume"
               @retry="onRetry"
+              @cancel="onCancel"
             />
           </div>
         </template>

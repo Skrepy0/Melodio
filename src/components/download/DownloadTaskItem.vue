@@ -11,6 +11,7 @@ const emit = defineEmits<{
   (e: 'pause', taskId: string): void
   (e: 'resume', taskId: string): void
   (e: 'retry', taskId: string): void
+  (e: 'cancel', taskId: string): void
 }>()
 
 const progressPercent = computed(() => {
@@ -88,6 +89,15 @@ function formatBytes(bytes: number) {
           @click="emit('retry', task.taskId)"
         >
           {{ $t('downloads.actions.retry') }}
+        </button>
+        <button
+          v-if="
+            task.status === 'queued' || task.status === 'downloading' || task.status === 'paused'
+          "
+          class="action-btn cancel-btn"
+          @click="emit('cancel', task.taskId)"
+        >
+          {{ $t('downloads.actions.cancel') }}
         </button>
       </div>
     </div>
@@ -226,5 +236,15 @@ function formatBytes(bytes: number) {
   &:hover {
     background: var(--bg-secondary);
   }
+}
+
+.cancel-btn {
+  color: var(--danger-color);
+  background: transparent;
+  border: 1px solid var(--hairline-strong);
+}
+
+.cancel-btn:hover {
+  background: var(--bg-secondary);
 }
 </style>

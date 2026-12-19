@@ -122,6 +122,7 @@ public class DownloaderPlugin extends Plugin {
         state.url = url;
         state.fileName = fileName;
         state.pauseRequested = false;
+        state.cancelRequested = false;
         state.shouldResume = false;
         state.status = "queued";
         taskStates.put(taskId, state);
@@ -150,6 +151,32 @@ public class DownloaderPlugin extends Plugin {
         JSObject result = new JSObject();
         result.put("taskId", taskId);
         result.put("status", "paused");
+        call.resolve(result);
+    }
+
+    @PluginMethod
+    public void cancelDownload(PluginCall call) {
+        String taskId = call.getString("taskId");
+        DownloadTaskState state = taskId == null ? null : taskStates.get(taskId);
+        if (state == null) {
+            call.reject("Download task not found");
+            return;
+        }
+
+        state.cancelRequested = true;
+        state.pauseRequested = false;
+        Call currentCall = state.currentCall;
+        if (currentCall != null) {
+            currentCall.cancel();
+        }
+        resetTaskFiles(state);
+        state.status = "cancelled";
+        notifyProgress(state);
+        taskStates.remove(taskId);
+
+        JSObject result = new JSObject();
+        result.put("taskId", taskId);
+        result.put("status", "cancelled");
         call.resolve(result);
     }
 
@@ -188,6 +215,7 @@ public class DownloaderPlugin extends Plugin {
         }
 
         state.pauseRequested = false;
+        state.cancelRequested = false;
         state.shouldResume = true;
         state.status = "queued";
 
@@ -266,6 +294,9 @@ public class DownloaderPlugin extends Plugin {
                 downloadToPrivateDir(call, state, response, tryResume);
             }
         } catch (IOException e) {
+            if (state.cancelRequested) {
+                return;
+            }
             if (state.pauseRequested) {
                 state.status = "paused";
                 notifyProgress(state);
@@ -296,6 +327,9 @@ public class DownloaderPlugin extends Plugin {
             if ("paused".equals(state.status)) {
                 return;
             }
+            if (state.cancelRequested) {
+                return;
+            }
 
             ContentValues values = new ContentValues();
             values.put(MediaStore.Audio.Media.IS_PENDING, 0);
@@ -322,6 +356,9 @@ public class DownloaderPlugin extends Plugin {
             if (state.pauseRequested) {
                 state.status = "paused";
                 notifyProgress(state);
+                return;
+            }
+            if (state.cancelRequested) {
                 return;
             }
             sendError(call, state, "Download error: " + e.getMessage());
@@ -353,6 +390,9 @@ public class DownloaderPlugin extends Plugin {
             if ("paused".equals(state.status)) {
                 return;
             }
+            if (state.cancelRequested) {
+                return;
+            }
         }
 
         Intent scanIntent = new Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE);
@@ -376,6 +416,9 @@ public class DownloaderPlugin extends Plugin {
         long lastUpdateLoaded = state.loaded;
 
         while (!source.exhausted()) {
+            if (state.cancelRequested) {
+                return;
+            }
             if (state.pauseRequested) {
                 sink.flush();
                 state.status = "paused";
@@ -482,6 +525,9 @@ public class DownloaderPlugin extends Plugin {
     }
 
     private void sendError(PluginCall call, DownloadTaskState state, String message) {
+        if (state.cancelRequested) {
+            return;
+        }
         state.status = "failed";
         notifyProgress(state);
         call.reject(message);
@@ -507,6 +553,7 @@ public class DownloaderPlugin extends Plugin {
         volatile long loaded = 0;
         volatile long total = -1;
         volatile boolean pauseRequested = false;
+        volatile boolean cancelRequested = false;
         volatile boolean shouldResume = false;
         volatile Call currentCall;
         volatile File tempFile;

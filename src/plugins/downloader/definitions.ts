@@ -1,4 +1,8 @@
-import { DownloadTaskActionResult, DownloadTaskResult } from '@/utils/interface'
+import {
+  DownloadTaskActionResult,
+  DownloadTaskCancelResult,
+  DownloadTaskResult,
+} from '@/utils/interface'
 import { PluginListenerHandle } from '@capacitor/core'
 
 export interface DownloadProgress {
@@ -16,6 +20,7 @@ export interface DownloaderPlugin {
     fileName: string
   }): Promise<DownloadTaskResult>
   pauseDownload(options: { taskId: string }): Promise<DownloadTaskActionResult>
+  cancelDownload(options: { taskId: string }): Promise<DownloadTaskCancelResult>
   resumeDownload(options: {
     taskId: string
     url: string

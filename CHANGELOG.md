@@ -5,6 +5,7 @@ Move completed entries from Unreleased into a version section before tagging.
 
 ## [Unreleased]
 
+- Improve download management with confirmed cancellation, cancelled-history records, and clearer active-task actions; show the current-playback indicator in online search results.
 - Add "Play next", "Move up", and "Move down" to each song's playback queue menu, keeping the current track and playback position when moving songs.
 - Show the total duration beside the playback queue song count.
 - Fix "Play next" being ignored in shuffle playback, including consecutive requests, duplicate songs, and queue reordering.

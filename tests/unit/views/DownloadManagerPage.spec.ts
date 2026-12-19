@@ -16,6 +16,7 @@ vi.mock('@/utils/createToast', () => ({
 }))
 vi.mock('@/utils/createConfirm', () => ({ showConfirm: vi.fn() }))
 vi.mock('@/utils/musicDownloader', () => ({
+  cancelDownloadTask: vi.fn(),
   pauseDownloadTask: vi.fn(),
   resumeDownloadTask: vi.fn(),
   retryDownloadTask: vi.fn(),
@@ -24,7 +25,12 @@ vi.mock('@/router', () => ({ default: { back: vi.fn(), push: vi.fn(async () => {
 
 import toast from '@/utils/createToast'
 import { showConfirm } from '@/utils/createConfirm'
-import { pauseDownloadTask, resumeDownloadTask, retryDownloadTask } from '@/utils/musicDownloader'
+import {
+  cancelDownloadTask,
+  pauseDownloadTask,
+  resumeDownloadTask,
+  retryDownloadTask,
+} from '@/utils/musicDownloader'
 import router from '@/router'
 
 const mounted: any[] = []
@@ -151,6 +157,36 @@ describe('DownloadManagerPage', () => {
 
     wrapper.findComponent(DownloadTaskItem).vm.$emit('pause', 'task-1')
     await vi.waitFor(() => expect(toast.error).toHaveBeenCalledWith('cannot pause'))
+  })
+
+  it('confirms and cancels an active task', async () => {
+    const store = useAppStore()
+    store.upsertDownloadTask(makeTask())
+    vi.mocked(showConfirm).mockResolvedValue(true)
+    vi.mocked(cancelDownloadTask).mockResolvedValue({
+      taskId: 'task-1',
+      status: 'cancelled',
+    } as any)
+    const wrapper = mountPage()
+    await nextTick()
+
+    wrapper.findComponent(DownloadTaskItem).vm.$emit('cancel', 'task-1')
+    await vi.waitFor(() => expect(cancelDownloadTask).toHaveBeenCalledWith('task-1'))
+    expect(showConfirm).toHaveBeenCalled()
+    expect(toast.success).toHaveBeenCalled()
+  })
+
+  it('keeps an active task when cancellation is dismissed', async () => {
+    const store = useAppStore()
+    store.upsertDownloadTask(makeTask())
+    vi.mocked(showConfirm).mockResolvedValue(false)
+    const wrapper = mountPage()
+    await nextTick()
+
+    wrapper.findComponent(DownloadTaskItem).vm.$emit('cancel', 'task-1')
+    await nextTick()
+    expect(cancelDownloadTask).not.toHaveBeenCalled()
+    expect(store.getActiveDownloadTasks()).toHaveLength(1)
   })
 
   it('resumes a task', async () => {

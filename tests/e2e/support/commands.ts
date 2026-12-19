@@ -220,6 +220,7 @@ function installNativeStubs(win: any) {
         return { path: 'file:///downloads/one.mp3', size: 1024, status: 'completed' }
       },
       pauseDownload: async () => ({ status: 'paused' }),
+      cancelDownload: async ({ taskId }: any = {}) => ({ taskId, status: 'cancelled' }),
       resumeDownload: async ({ taskId }: any = {}) => ({
         taskId,
         path: 'file:///downloads/one.mp3',

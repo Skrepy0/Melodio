@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   downloadMusic,
   downloadMultipleSongs,
+  cancelDownloadTask,
   getDownloadTaskId,
   isSongDownloading,
   pauseDownloadTask,
@@ -238,6 +239,29 @@ describe('pauseDownloadTask', () => {
     expect(pause).toHaveBeenCalledWith({ taskId: 'Kuwo:online-1' })
     expect(result).toEqual({ status: 'paused' })
     expect(useAppStore().getDownloadTasks()[0].status).toBe('paused')
+  })
+})
+
+describe('cancelDownloadTask', () => {
+  it('cancels the native task and records a cancelled history item', async () => {
+    seedTask({ status: 'downloading' })
+    const cancel = downloader('cancelDownload', () => ({
+      taskId: 'Kuwo:online-1',
+      status: 'cancelled',
+    }))
+
+    await expect(cancelDownloadTask('Kuwo:online-1')).resolves.toEqual({
+      taskId: 'Kuwo:online-1',
+      status: 'cancelled',
+    })
+
+    expect(cancel).toHaveBeenCalledWith({ taskId: 'Kuwo:online-1' })
+    expect(useAppStore().getDownloadTasks()).toEqual([])
+    expect(useAppStore().getDownloadHistory()[0]).toMatchObject({
+      taskId: 'Kuwo:online-1',
+      status: 'cancelled',
+      size: 400,
+    })
   })
 })
 

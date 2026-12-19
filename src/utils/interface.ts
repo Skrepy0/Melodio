@@ -95,11 +95,17 @@ export interface DownloadHistoryItem {
   localPath: string
   size: number
   completedAt: number
+  status?: 'completed' | 'cancelled'
 }
 
 export interface DownloadTaskActionResult {
   taskId: string
   status: DownloadTaskStatus['value']
+}
+
+export interface DownloadTaskCancelResult {
+  taskId: string
+  status: 'cancelled'
 }
 
 export interface DownloadTaskResult {
