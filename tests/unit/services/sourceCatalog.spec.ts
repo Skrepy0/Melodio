@@ -3,13 +3,13 @@ import { describe, expect, it } from 'vitest'
 import { musicClientsConfig } from '@/config'
 import {
   EMBEDDED_SOURCE_CAPABILITIES,
-  addManualSource,
+  addSource,
   cloneSearchSourceSnapshot,
   createSearchSourceSnapshot,
   isEmbeddedSourceExecutable,
   mergeSourceDefinitions,
-  removeManualSource,
-  updateManualSource,
+  removeSource,
+  updateSource,
   validateSourceDefinitions,
   type MusicSourceDefinition,
 } from '@/services/search/sourceCatalog'
@@ -62,17 +62,18 @@ describe('source catalog', () => {
     ).toThrow()
   })
 
-  it('lets remote metadata win and restores manual entries after remote removal', () => {
-    const manual = [
-      source('migu', 'MiguMusicClient', { 'zh-CN': '手工咪咕', 'en-US': 'Manual Migu' }),
-      source('kuwo', 'KuwoMusicClient', { 'zh-CN': '手工酷我', 'en-US': 'Manual Kuwo' }),
+  it('preserves existing metadata and appends only nonconflicting candidates', () => {
+    const existing = [
+      source('migu', 'EditedMiguMusicClient', { 'zh-CN': '已编辑咪咕', 'en-US': 'Edited Migu' }),
     ]
-    const remote = [
-      source('migu', 'MiguMusicClient', { 'zh-CN': '远程咪咕', 'en-US': 'Remote Migu' }),
+    const incoming = [
+      source('migu', 'MiguMusicClient', { 'zh-CN': '服务器咪咕', 'en-US': 'Server Migu' }),
+      source('kuwo', 'KuwoMusicClient', { 'zh-CN': '酷我', 'en-US': 'Kuwo' }),
+      source('alias', 'EditedMiguMusicClient', { 'zh-CN': '同名来源', 'en-US': 'Same client' }),
     ]
 
-    expect(mergeSourceDefinitions(remote, manual)).toEqual([remote[0], manual[1]])
-    expect(mergeSourceDefinitions([], manual)).toEqual(manual)
+    expect(mergeSourceDefinitions(existing, incoming)).toEqual([existing[0], incoming[1]])
+    expect(mergeSourceDefinitions([], incoming)).toEqual(incoming)
   })
 
   it('validates both lists before merging so malformed remote data cannot partially apply', () => {
@@ -164,43 +165,43 @@ describe('source catalog', () => {
     expect(snapshot.enabledSourceIds).toEqual(['FiveSing', 'Kuwo', 'Zhuolin'])
   })
 
-  it('adds and removes metadata-only manual sources with normalization', () => {
-    const manual = addManualSource([], {
+  it('adds and removes metadata-only sources with normalization', () => {
+    const sources = addSource([], {
       sourceId: ' custom ',
       name: ' CustomMusicClient ',
       icon: '',
       displayName: { 'zh-CN': ' 自定义源 ', 'en-US': ' Custom source ' },
     })
 
-    expect(manual).toEqual([
+    expect(sources).toEqual([
       source('custom', 'CustomMusicClient', {
         'zh-CN': '自定义源',
         'en-US': 'Custom source',
       }),
     ])
-    expect(removeManualSource(manual, 'custom')).toEqual([])
+    expect(removeSource(sources, 'custom')).toEqual([])
   })
 
-  it('rejects duplicate manual metadata and unsafe control characters', () => {
+  it('rejects duplicate metadata and unsafe control characters', () => {
     const existing = [
       source('custom', 'CustomMusicClient', { 'zh-CN': '自定义源', 'en-US': 'Custom' }),
     ]
 
     expect(() =>
-      addManualSource(
+      addSource(
         existing,
         source('other', 'CustomMusicClient', { 'zh-CN': '其他', 'en-US': 'Other' })
       )
     ).toThrow('Duplicate music source name')
 
     expect(() =>
-      addManualSource([], source('bad\nid', 'BadMusicClient', { 'zh-CN': '坏源', 'en-US': 'Bad' }))
+      addSource([], source('bad\nid', 'BadMusicClient', { 'zh-CN': '坏源', 'en-US': 'Bad' }))
     ).toThrow('control character')
   })
 
-  it('treats a sourceId edit as a new manual source without migrating enabled ids', () => {
+  it('updates a source definition without mutating its original input', () => {
     const existing = [source('old', 'OldMusicClient', { 'zh-CN': '旧源', 'en-US': 'Old' })]
-    const updated = updateManualSource(existing, 'old', {
+    const updated = updateSource(existing, 'old', {
       sourceId: 'new',
       name: 'NewMusicClient',
       icon: '',

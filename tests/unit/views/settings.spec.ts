@@ -1,3 +1,4 @@
+import { config as testConfig } from '@vue/test-utils'
 import LyricsCachePage from '@/views/settings/LyricsCachePage.vue'
 import { LYRICS_CACHE_KEY } from '@/utils/lyricCache'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -102,7 +103,9 @@ afterEach(() => {
 })
 
 function mountPage(component: any) {
-  const wrapper = mountComponent(component)
+  const wrapper = mountComponent(component, {
+    global: { stubs: { ...testConfig.global.stubs, teleport: true } },
+  })
   mounted.push(wrapper)
   return wrapper
 }
@@ -363,6 +366,7 @@ describe('SearchBackendSettingsPage', () => {
       secretRef: 'custom-search-secret-v1',
     }))
     const wrapper = mountPage(SearchBackendSettingsPage)
+    expect(wrapper.find('[data-testid="clear-custom-search"]').exists()).toBe(false)
     const inputs = wrapper.findAll('input')
     await inputs[0].setValue('https://search.example.test/')
     await inputs[1].setValue('backend-secret')
@@ -377,6 +381,9 @@ describe('SearchBackendSettingsPage', () => {
       },
     })
     expect(localStorage.getItem('searchCustomConfig')).not.toContain('backend-secret')
+    await vi.waitFor(() =>
+      expect(wrapper.find('[data-testid="clear-custom-search"]').exists()).toBe(true)
+    )
   })
 
   it('preserves a configured secret when saving a URL change with a blank secret', async () => {
@@ -430,6 +437,9 @@ describe('SearchBackendSettingsPage', () => {
       expect(clear).toHaveBeenCalledWith({ secretRef: 'custom-search-secret-v1' })
     )
     expect(localStorage.getItem('searchCustomConfig')).toBeNull()
+    await vi.waitFor(() =>
+      expect(wrapper.find('[data-testid="clear-custom-search"]').exists()).toBe(false)
+    )
   })
 })
 
@@ -587,193 +597,228 @@ describe('MusicClientSettingsPage', () => {
     ).toBe(true)
   })
 
-  it('discovers custom sources only after an explicit request and preserves new sources disabled', async () => {
+  const customSource = (id: string) => ({
+    sourceId: id,
+    name: `${id}MusicClient`,
+    icon: '',
+    displayName: { 'zh-CN': id, 'en-US': id },
+  })
+  function customPage(sources = [] as ReturnType<typeof customSource>[], enabled = [] as string[]) {
     saveCustomSearchConfig({
       baseUrl: 'https://custom.example.test',
       secretRef: 'custom-search-secret-v1',
       allowInsecureHttp: false,
     })
     setSearchMode('custom')
-    const discover = mockMethod('MusicSigner', 'discoverSources', async (options: any) => ({
+    const state = createDefaultSourceCatalogState()
+    state.modes.custom = { sources, enabledSourceIds: enabled }
+    saveSourceCatalogState(state)
+    return mountPage(MusicClientSettingsPage)
+  }
+  const storedCustom = () => JSON.parse(localStorage.getItem('music_source_catalog')!).modes.custom
+  function discoverWith(sources: ReturnType<typeof customSource>[]) {
+    return mockMethod('MusicSigner', 'discoverSources', async (options: any) => ({
       requestId: options.requestId,
       status: 'succeeded',
-      sources: [
-        {
-          sourceId: 'remote',
-          name: 'RemoteMusicClient',
-          icon: '',
-          displayName: { 'zh-CN': '远程源', 'en-US': 'Remote source' },
-        },
-      ],
+      sources,
     }))
+  }
 
-    const wrapper = mountPage(MusicClientSettingsPage)
-    await nextTick()
-
+  it('fetches candidates without saving and enables only the confirmed selection', async () => {
+    const discover = discoverWith([customSource('remote'), customSource('other')])
+    const wrapper = customPage()
     expect(discover).not.toHaveBeenCalled()
-    await wrapper.find('[data-testid="discover-sources"]').trigger('click')
-    await vi.waitFor(() => expect(discover).toHaveBeenCalledOnce())
-    await nextTick()
-
-    const persisted = JSON.parse(localStorage.getItem('music_source_catalog')!)
-    expect(persisted.modes.custom.remoteSnapshot[0].sourceId).toBe('remote')
-    expect(persisted.modes.custom.enabledSourceIds).toEqual([])
-    expect(wrapper.text()).toContain('远程源')
+    await wrapper.find('[data-testid=discover-sources]').trigger('click')
+    await vi.waitFor(() =>
+      expect(wrapper.find('[data-testid=candidate-remote]').exists()).toBe(true)
+    )
+    expect(wrapper.find('[role=dialog]').exists()).toBe(true)
+    expect(storedCustom().sources).toEqual([])
+    await wrapper.find('[data-testid=candidate-remote]').setValue(true)
+    await wrapper.find('[data-testid=confirm-source-selection]').trigger('click')
+    expect(storedCustom().sources).toEqual([customSource('remote')])
+    expect(storedCustom().enabledSourceIds).toEqual(['remote'])
+    expect(wrapper.find('[role=dialog]').exists()).toBe(false)
   })
 
-  it('preserves the previous custom catalog and toggles when discovery fails', async () => {
-    saveCustomSearchConfig({
-      baseUrl: 'https://custom.example.test',
-      secretRef: 'custom-search-secret-v1',
-      allowInsecureHttp: false,
-    })
-    setSearchMode('custom')
-    const state = createDefaultSourceCatalogState()
-    const previous = {
-      sourceId: 'previous',
-      name: 'PreviousMusicClient',
-      icon: '',
-      displayName: { 'zh-CN': '旧源', 'en-US': 'Previous' },
+  it('keeps existing edits and disabled states when fetching overlapping candidates', async () => {
+    discoverWith([customSource('existing'), customSource('new')])
+    const edited = {
+      ...customSource('existing'),
+      displayName: { 'zh-CN': 'Edited', 'en-US': 'Edited' },
     }
-    state.modes.custom.remoteSnapshot = [previous]
-    state.modes.custom.sources = [previous]
-    state.modes.custom.enabledSourceIds = ['previous']
-    saveSourceCatalogState(state)
-    const discover = mockMethod('MusicSigner', 'discoverSources', async () => {
+    const wrapper = customPage([edited])
+    await wrapper.find('[data-testid=discover-sources]').trigger('click')
+    await vi.waitFor(() =>
+      expect(wrapper.find('[data-testid=candidate-existing]').exists()).toBe(true)
+    )
+    expect(wrapper.find('[data-testid=candidate-existing]').attributes('disabled')).toBeDefined()
+    await wrapper.find('[data-testid=candidate-new]').setValue(true)
+    await wrapper.find('[data-testid=confirm-source-selection]').trigger('click')
+    expect(storedCustom().sources).toEqual([edited, customSource('new')])
+    expect(storedCustom().enabledSourceIds).toEqual(['new'])
+  })
+
+  it('preserves the complete catalog and switches when discovery fails', async () => {
+    mockMethod('MusicSigner', 'discoverSources', async () => {
       throw new Error('network')
     })
-
-    const wrapper = mountPage(MusicClientSettingsPage)
-    await nextTick()
-    await wrapper.find('[data-testid="discover-sources"]').trigger('click')
-    await vi.waitFor(() => expect(discover).toHaveBeenCalledOnce())
-    await nextTick()
-
-    const persisted = JSON.parse(localStorage.getItem('music_source_catalog')!)
-    expect(persisted.modes.custom.remoteSnapshot).toEqual([previous])
-    expect(persisted.modes.custom.enabledSourceIds).toEqual(['previous'])
-    expect(wrapper.text()).toContain('获取音乐源失败')
+    const wrapper = customPage([customSource('old')], ['old'])
+    await wrapper.find('[data-testid=discover-sources]').trigger('click')
+    await vi.waitFor(() => expect(wrapper.find('[role=dialog]').text()).toContain('获取音乐源失败'))
+    expect(storedCustom()).toEqual({ sources: [customSource('old')], enabledSourceIds: ['old'] })
   })
 
-  it('preserves an enabled source id when a remote snapshot temporarily removes it', async () => {
-    saveCustomSearchConfig({
-      baseUrl: 'https://custom.example.test',
-      secretRef: 'custom-search-secret-v1',
-      allowInsecureHttp: false,
+  it('discards late discovery results after closing the candidate dialog', async () => {
+    let resolve!: (value: unknown) => void
+    let requestId = ''
+    mockMethod('MusicSigner', 'discoverSources', (options: any) => {
+      requestId = options.requestId
+      return new Promise((r) => {
+        resolve = r
+      })
     })
-    setSearchMode('custom')
-    const state = createDefaultSourceCatalogState()
-    const previous = {
-      sourceId: 'previous',
-      name: 'PreviousMusicClient',
-      icon: '',
-      displayName: { 'zh-CN': '旧源', 'en-US': 'Previous' },
-    }
-    state.modes.custom.remoteSnapshot = [previous]
-    state.modes.custom.sources = [previous]
-    state.modes.custom.enabledSourceIds = ['previous']
-    saveSourceCatalogState(state)
-    const discover = mockMethod('MusicSigner', 'discoverSources')
-      .mockImplementationOnce((options: any) => ({
-        requestId: options.requestId,
-        status: 'succeeded',
-        sources: [],
-      }))
-      .mockImplementationOnce((options: any) => ({
-        requestId: options.requestId,
-        status: 'succeeded',
-        sources: [previous],
-      }))
-
-    const wrapper = mountPage(MusicClientSettingsPage)
+    const wrapper = customPage()
+    await wrapper.find('[data-testid=discover-sources]').trigger('click')
+    await wrapper.find('[data-testid=cancel-source-selection]').trigger('click')
+    resolve({ requestId, status: 'succeeded', sources: [customSource('late')] })
     await nextTick()
-    await wrapper.find('[data-testid="discover-sources"]').trigger('click')
-    await vi.waitFor(() => expect(discover).toHaveBeenCalledOnce())
+    await nextTick()
+    expect(wrapper.find('[role=dialog]').exists()).toBe(false)
+    expect(storedCustom().sources).toEqual([])
+  })
+
+  it('adds through the same editor, enables the source and keeps its independent switch', async () => {
+    const wrapper = customPage()
+    await wrapper.find('[data-testid=add-source]').trigger('click')
+    expect(wrapper.find('[role=dialog]').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('手工音乐源')
+    for (const [field, value] of [
+      ['id', 'local'],
+      ['name', 'localMusicClient'],
+      ['display-zh', 'Local'],
+      ['display-en', 'Local'],
+    ]) {
+      await wrapper.find(`[data-testid=source-${field}]`).setValue(value)
+    }
+    await wrapper.find('.source-editor-form').trigger('submit')
+    expect(wrapper.find('[role=dialog]').exists()).toBe(false)
+    expect(storedCustom().sources).toHaveLength(1)
+    expect(storedCustom().enabledSourceIds).toEqual(['local'])
+    const toggle = wrapper.findComponent(MusicClientConfig).find('input[type=checkbox]')
+    await toggle.setValue(false)
+    expect(storedCustom().enabledSourceIds).toEqual([])
+  })
+
+  it('edits, renames and removes a server-imported source using the unified list', async () => {
+    const wrapper = customPage([customSource('remote')], ['remote'])
+    await wrapper.find('[data-testid=edit-source-remote]').trigger('click')
+    await wrapper.find('[data-testid=source-id]').setValue('renamed')
+    await wrapper.find('[data-testid=source-name]').setValue('EditedMusicClient')
+    await wrapper.find('.source-editor-form').trigger('submit')
+    expect(storedCustom().sources[0]).toMatchObject({
+      sourceId: 'renamed',
+      name: 'EditedMusicClient',
+    })
+    expect(storedCustom().enabledSourceIds).toEqual(['renamed'])
+    await wrapper.find('[data-testid=delete-source-renamed]').trigger('click')
+    expect(storedCustom()).toEqual({ sources: [], enabledSourceIds: [] })
+  })
+
+  it('keeps the editor open and existing sources intact for a duplicate definition', async () => {
+    const wrapper = customPage([customSource('existing')])
+    await wrapper.find('[data-testid=add-source]').trigger('click')
+    for (const [field, value] of [
+      ['id', 'existing'],
+      ['name', 'existingMusicClient'],
+      ['display-zh', 'Other'],
+      ['display-en', 'Other'],
+    ]) {
+      await wrapper.find(`[data-testid=source-${field}]`).setValue(value)
+    }
+    await wrapper.find('.source-editor-form').trigger('submit')
+    expect(wrapper.find('[role=dialog] [role=alert]').exists()).toBe(true)
+    expect(storedCustom().sources).toEqual([customSource('existing')])
+  })
+
+  it('filters candidates, selects visible results and keeps selections across filters', async () => {
+    discoverWith([
+      customSource('alpha'),
+      customSource('beta'),
+      { ...customSource('alias'), name: 'existingMusicClient' },
+    ])
+    const wrapper = customPage([customSource('existing')])
+    await wrapper.find('[data-testid=discover-sources]').trigger('click')
     await vi.waitFor(() =>
-      expect(
-        JSON.parse(localStorage.getItem('music_source_catalog')!).modes.custom.remoteSnapshot
-      ).toEqual([])
+      expect(wrapper.find('[data-testid=candidate-alpha]').exists()).toBe(true)
     )
-
-    let persisted = JSON.parse(localStorage.getItem('music_source_catalog')!)
-    expect(persisted.modes.custom.remoteSnapshot).toEqual([])
-    expect(persisted.modes.custom.enabledSourceIds).toEqual(['previous'])
-
-    await wrapper.find('[data-testid="discover-sources"]').trigger('click')
-    await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(2))
-
-    persisted = JSON.parse(localStorage.getItem('music_source_catalog')!)
-    expect(persisted.modes.custom.remoteSnapshot).toEqual([previous])
-    expect(persisted.modes.custom.enabledSourceIds).toEqual(['previous'])
-    expect(wrapper.findComponent(MusicClientConfig).props('checked')).toBe(true)
+    expect(wrapper.find('[data-testid=candidate-alias]').attributes('disabled')).toBeDefined()
+    await wrapper.find('[data-testid=filter-sources]').setValue('alpha')
+    await wrapper.find('.picker-select-all').trigger('click')
+    await wrapper.find('[data-testid=filter-sources]').setValue('beta')
+    await wrapper.find('.picker-select-all').trigger('click')
+    await wrapper.find('[data-testid=confirm-source-selection]').trigger('click')
+    expect(storedCustom().sources.map((source: any) => source.sourceId)).toEqual([
+      'existing',
+      'alpha',
+      'beta',
+    ])
+    expect(storedCustom().enabledSourceIds).toEqual(['alpha', 'beta'])
   })
 
-  it('adds and deletes a metadata-only manual custom source', async () => {
-    saveCustomSearchConfig({
-      baseUrl: 'https://custom.example.test',
-      secretRef: 'custom-search-secret-v1',
-      allowInsecureHttp: false,
-    })
-    setSearchMode('custom')
-    const wrapper = mountPage(MusicClientSettingsPage)
-    await nextTick()
-
-    await wrapper.find('[data-testid="manual-source-sourceId"]').setValue('local')
-    await wrapper.find('[data-testid="manual-source-name"]').setValue('LocalMusicClient')
-    await wrapper.find('[data-testid="manual-source-display-zh"]').setValue('本地源')
-    await wrapper.find('[data-testid="manual-source-display-en"]').setValue('Local source')
-    await wrapper.find('[data-testid="save-manual-source"]').trigger('click')
-    await nextTick()
-
-    expect(wrapper.text()).toContain('本地源')
+  it('keeps a populated catalog intact when the server returns no candidates', async () => {
+    discoverWith([])
+    const wrapper = customPage([customSource('existing')], ['existing'])
+    await wrapper.find('[data-testid=discover-sources]').trigger('click')
+    await vi.waitFor(() => expect(wrapper.find('.picker-empty').exists()).toBe(true))
     expect(
-      JSON.parse(localStorage.getItem('music_source_catalog')!).modes.custom.manualSources
-    ).toMatchObject([{ sourceId: 'local', name: 'LocalMusicClient' }])
-
-    await wrapper.find('[data-testid="delete-manual-local"]').trigger('click')
-    await nextTick()
-    expect(
-      JSON.parse(localStorage.getItem('music_source_catalog')!).modes.custom.manualSources
-    ).toEqual([])
-  })
-
-  it('keeps a same-id remote source enabled when its manual shadow is deleted', async () => {
-    saveCustomSearchConfig({
-      baseUrl: 'https://custom.example.test',
-      secretRef: 'custom-search-secret-v1',
-      allowInsecureHttp: false,
+      wrapper.find('[data-testid=confirm-source-selection]').attributes('disabled')
+    ).toBeDefined()
+    expect(storedCustom()).toEqual({
+      sources: [customSource('existing')],
+      enabledSourceIds: ['existing'],
     })
-    setSearchMode('custom')
-    const state = createDefaultSourceCatalogState()
-    const remote = {
-      sourceId: 'shared',
-      name: 'RemoteMusicClient',
-      icon: '',
-      displayName: { 'zh-CN': '远程源', 'en-US': 'Remote source' },
-    }
-    const manual = {
-      sourceId: 'shared',
-      name: 'ManualMusicClient',
-      icon: '',
-      displayName: { 'zh-CN': '手动源', 'en-US': 'Manual source' },
-    }
-    state.modes.custom.remoteSnapshot = [remote]
-    state.modes.custom.manualSources = [manual]
-    state.modes.custom.sources = [remote]
-    state.modes.custom.enabledSourceIds = ['shared']
-    saveSourceCatalogState(state)
-
-    const wrapper = mountPage(MusicClientSettingsPage)
-    await nextTick()
-    await wrapper.find('[data-testid="delete-manual-shared"]').trigger('click')
-    await nextTick()
-
-    const persisted = JSON.parse(localStorage.getItem('music_source_catalog')!)
-    expect(persisted.modes.custom.manualSources).toEqual([])
-    expect(persisted.modes.custom.sources).toEqual([remote])
-    expect(persisted.modes.custom.enabledSourceIds).toEqual(['shared'])
   })
 
+  it('keeps a disabled source disabled after renaming it', async () => {
+    const wrapper = customPage([customSource('disabled')])
+    await wrapper.find('[data-testid=edit-source-disabled]').trigger('click')
+    await wrapper.find('[data-testid=source-id]').setValue('renamed')
+    await wrapper.find('.source-editor-form').trigger('submit')
+    expect(storedCustom().sources[0].sourceId).toBe('renamed')
+    expect(storedCustom().enabledSourceIds).toEqual([])
+  })
+
+  it('preserves a draft and the current catalog if storage rejects a save', async () => {
+    const wrapper = customPage([customSource('existing')], ['existing'])
+    await wrapper.find('[data-testid=edit-source-existing]').trigger('click')
+    await wrapper.find('[data-testid=source-name]').setValue('UnsavedMusicClient')
+    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => {
+      throw new Error('quota')
+    })
+    try {
+      await wrapper.find('.source-editor-form').trigger('submit')
+      expect(wrapper.find('[role=dialog] [role=alert]').text()).toContain('保存失败')
+      expect((wrapper.find('[data-testid=source-name]').element as HTMLInputElement).value).toBe(
+        'UnsavedMusicClient'
+      )
+      expect(storedCustom().sources).toEqual([customSource('existing')])
+      expect(wrapper.findComponent(MusicClientConfig).props('title')).toBe('existing')
+    } finally {
+      write.mockRestore()
+    }
+  })
+  it('discards an edited draft on cancel and closes dialogs when changing mode', async () => {
+    const wrapper = customPage([customSource('existing')])
+    await wrapper.find('[data-testid=edit-source-existing]').trigger('click')
+    await wrapper.find('[data-testid=source-name]').setValue('Unsaved')
+    await wrapper.find('[data-testid=cancel-source-editor]').trigger('click')
+    expect(storedCustom().sources).toEqual([customSource('existing')])
+    await wrapper.find('[data-testid=add-source]').trigger('click')
+    wrapper.findComponent(HorizontalSelect).vm.$emit('update:modelValue', 'official')
+    await nextTick()
+    expect(wrapper.find('[role=dialog]').exists()).toBe(false)
+  })
   it('goes back', async () => {
     seedStatus()
     const wrapper = mountPage(MusicClientSettingsPage)

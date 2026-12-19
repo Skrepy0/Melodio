@@ -119,6 +119,65 @@
   line-height: 1.5;
 }
 
+// Full-width fields for settings that need more room than an inline value.
+.settings-form {
+  display: grid;
+  gap: var(--space-5);
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  min-width: 0;
+}
+
+.settings-field {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--text-color);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+
+  .text-input {
+    min-width: 0;
+    font-weight: var(--font-weight-normal);
+  }
+}
+
+.settings-field-note {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-normal);
+  line-height: var(--line-height-normal);
+  overflow-wrap: anywhere;
+}
+
+.settings-form-actions {
+  display: grid;
+  gap: var(--space-2);
+
+  .primary-action,
+  .secondary-action {
+    border-radius: var(--radius-sm);
+    min-width: 0;
+    padding: var(--space-2) var(--space-4);
+    white-space: normal;
+    overflow-wrap: anywhere;
+    transform: none;
+  }
+
+  .primary-action {
+    color: var(--on-primary-color);
+  }
+
+  .secondary-action {
+    border-color: transparent;
+    color: var(--text-secondary);
+  }
+
+  @media (min-width: 480px) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+
 .primary-action,
 .secondary-action {
   display: inline-flex;

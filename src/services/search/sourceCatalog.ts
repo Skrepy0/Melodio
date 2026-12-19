@@ -179,21 +179,27 @@ export const validateSourceDefinitions = (values: unknown): MusicSourceDefinitio
 }
 
 export const mergeSourceDefinitions = (
-  remoteValues: unknown,
-  manualValues: unknown
+  existingValues: unknown,
+  incomingValues: unknown
 ): MusicSourceDefinition[] => {
-  const remote = validateSourceDefinitions(remoteValues)
-  const manual = validateSourceDefinitions(manualValues)
-  const remoteIds = new Set(remote.map((definition) => definition.sourceId))
-  const merged = [...remote, ...manual.filter((definition) => !remoteIds.has(definition.sourceId))]
+  const existing = validateSourceDefinitions(existingValues)
+  const incoming = validateSourceDefinitions(incomingValues)
+  const ids = new Set(existing.map((definition) => definition.sourceId))
+  const names = new Set(existing.map((definition) => definition.name))
+  const merged = [
+    ...existing,
+    ...incoming.filter(
+      (definition) => !ids.has(definition.sourceId) && !names.has(definition.name)
+    ),
+  ]
 
   return validateSourceDefinitions(merged)
 }
 
-export const addManualSource = (values: unknown, candidate: unknown): MusicSourceDefinition[] =>
+export const addSource = (values: unknown, candidate: unknown): MusicSourceDefinition[] =>
   validateSourceDefinitions([...validateSourceDefinitions(values), candidate])
 
-export const updateManualSource = (
+export const updateSource = (
   values: unknown,
   originalSourceId: string,
   candidate: unknown
@@ -202,7 +208,7 @@ export const updateManualSource = (
   const sourceId = requiredText(originalSourceId, 'sourceId')
   const index = normalized.findIndex((source) => source.sourceId === sourceId)
   if (index < 0) {
-    throw new Error(`Manual music source not found: ${sourceId}`)
+    throw new Error(`Music source not found: ${sourceId}`)
   }
 
   const next = [...normalized]
@@ -210,7 +216,7 @@ export const updateManualSource = (
   return validateSourceDefinitions(next)
 }
 
-export const removeManualSource = (values: unknown, sourceId: string): MusicSourceDefinition[] => {
+export const removeSource = (values: unknown, sourceId: string): MusicSourceDefinition[] => {
   const normalized = validateSourceDefinitions(values)
   const normalizedSourceId = requiredText(sourceId, 'sourceId')
   return normalized.filter((source) => source.sourceId !== normalizedSourceId)

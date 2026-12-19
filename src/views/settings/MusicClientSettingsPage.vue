@@ -1,21 +1,27 @@
-<script lang="ts" setup>
-import { IonPage } from '@ionic/vue'
+<script setup lang="ts">
+import { IonPage, onIonViewWillEnter, onIonViewWillLeave } from '@ionic/vue'
+import { computed, ref, watch } from 'vue'
+import { Icon } from '@iconify/vue'
+import { useI18n } from 'vue-i18n'
 import router from '@/router'
 import PageTitle from '@/components/PageTitle.vue'
 import MusicClientConfig from '@/components/settings/MusicClientConfig.vue'
 import HorizontalSelect from '@/components/HorizontalSelect.vue'
-import { Icon } from '@iconify/vue'
-import { computed, reactive, ref } from 'vue'
-import { useI18n } from 'vue-i18n'
+import SourceEditorDialog from '@/components/settings/SourceEditorDialog.vue'
+import SourcePickerDialog from '@/components/settings/SourcePickerDialog.vue'
 import { musicClientsConfig } from '@/config'
 import { useAppStore } from '@/stores/app'
-import { loadSourceCatalogState, saveSourceCatalogState } from '@/stores/sourceCatalog'
 import {
-  addManualSource,
-  isEmbeddedSourceExecutable,
+  loadSourceCatalogState,
+  saveSourceCatalogState,
+  type SourceCatalogModeState,
+} from '@/stores/sourceCatalog'
+import {
+  addSource,
+  updateSource,
+  removeSource,
   mergeSourceDefinitions,
-  removeManualSource,
-  updateManualSource,
+  isEmbeddedSourceExecutable,
   type MusicSourceDefinition,
 } from '@/services/search/sourceCatalog'
 import { fetchCustomSourceDefinitions } from '@/services/search/sourceDiscoveryService'
@@ -26,486 +32,402 @@ const appStore = useAppStore()
 const { t } = useI18n()
 const catalogState = ref(loadSourceCatalogState())
 const selectedMode = ref<SearchMode>(getSearchMode())
-const discoveringSources = ref(false)
 const sourceError = ref('')
-const editingManualSourceId = ref<string | null>(null)
-const manualDraft = reactive({
-  sourceId: '',
-  name: '',
-  icon: '',
-  displayNameZh: '',
-  displayNameEn: '',
-})
+const editorOpen = ref(false)
+const editingSource = ref<MusicSourceDefinition | null>(null)
+const editorError = ref('')
+const pickerOpen = ref(false)
+const discoveringSources = ref(false)
+const candidates = ref<MusicSourceDefinition[]>([])
+const pickerError = ref('')
+const pickerSaveError = ref('')
+let discoverySequence = 0
 
 const modeOptions = computed(() => [
   {
     value: 'embedded' as const,
     label: appStore.getLanguage() === 'zh-CN' ? '内置' : 'Embedded',
-    icon: 'mdi:cellphone-cog',
   },
   {
     value: 'official' as const,
     label: appStore.getLanguage() === 'zh-CN' ? '官方' : 'Official',
-    icon: 'mdi:cloud-outline',
   },
   {
     value: 'custom' as const,
     label: appStore.getLanguage() === 'zh-CN' ? '自定义' : 'Custom',
-    icon: 'mdi:server-outline',
   },
 ])
-
 const currentModeState = computed(() => catalogState.value.modes[selectedMode.value])
 const clientEntries = computed(() => currentModeState.value.sources)
-
-const toggleSource = (sourceId: string, checked: boolean) => {
-  const modeState = currentModeState.value
-  if (selectedMode.value === 'embedded' && !isEmbeddedSourceExecutable(sourceId)) return
-
-  const enabled = new Set(modeState.enabledSourceIds)
-  if (checked) enabled.add(sourceId)
-  else enabled.delete(sourceId)
-
-  catalogState.value.modes[selectedMode.value] = {
-    ...modeState,
-    enabledSourceIds: [...enabled],
-  }
-  saveSourceCatalogState(catalogState.value)
-
-  if (selectedMode.value === 'embedded' && sourceId in musicClientsConfig) {
-    const legacyStatus = {
-      ...(appStore.getMusicClientStatus() ?? {}),
-      [sourceId]: checked,
-    }
-    appStore.setMusicClientStatus(legacyStatus as never)
-  }
-}
-
-const goBack = () => router.back()
-const getDisplayName = (config: MusicSourceDefinition): string => {
-  const langKey = appStore.getLanguage() === 'zh-CN' ? 'zh-CN' : 'en-US'
-  return config.displayName[langKey] || config.displayName['en-US'] || config.name
-}
-
+const isCustomMode = computed(() => selectedMode.value === 'custom')
+const getDisplayName = (source: MusicSourceDefinition) =>
+  source.displayName[appStore.getLanguage() === 'zh-CN' ? 'zh-CN' : 'en-US'] || source.name
 const isSourceDisabled = (source: MusicSourceDefinition) =>
   selectedMode.value === 'embedded' && !isEmbeddedSourceExecutable(source.sourceId)
-
 const getSourceDescription = (source: MusicSourceDefinition) => {
+  if (isCustomMode.value) return `${source.name} · ${source.sourceId}`
   if (!isSourceDisabled(source)) return ''
   return appStore.getLanguage() === 'zh-CN'
     ? '该内置音乐源尚未完成设备端适配验证'
     : 'This embedded source has not passed device verification yet.'
 }
 
-const isCustomMode = computed(() => selectedMode.value === 'custom')
-const manualSources = computed(() => catalogState.value.modes.custom.manualSources)
-
-const reloadCatalog = () => {
+function commitMode(mode: SearchMode, nextMode: SourceCatalogModeState) {
+  const next = { ...catalogState.value, modes: { ...catalogState.value.modes, [mode]: nextMode } }
+  saveSourceCatalogState(next)
   catalogState.value = loadSourceCatalogState()
 }
-
-const discoverSources = async () => {
-  if (discoveringSources.value) return
-  discoveringSources.value = true
+function toggleSource(sourceId: string, checked: boolean) {
+  if (selectedMode.value === 'embedded' && !isEmbeddedSourceExecutable(sourceId)) return
+  const enabled = new Set(currentModeState.value.enabledSourceIds)
+  if (checked) enabled.add(sourceId)
+  else enabled.delete(sourceId)
+  try {
+    commitMode(selectedMode.value, { ...currentModeState.value, enabledSourceIds: [...enabled] })
+    sourceError.value = ''
+    if (selectedMode.value === 'embedded' && sourceId in musicClientsConfig) {
+      appStore.setMusicClientStatus({
+        ...(appStore.getMusicClientStatus() ?? {}),
+        [sourceId]: checked,
+      } as never)
+    }
+  } catch {
+    sourceError.value = t('settings.online_search.music_client.save_failed')
+  }
+}
+function closeEditor() {
+  editorOpen.value = false
+  editingSource.value = null
+  editorError.value = ''
+}
+function openEditor(source: MusicSourceDefinition | null = null) {
+  editingSource.value = source
+  editorError.value = ''
+  editorOpen.value = true
+}
+function closePicker() {
+  pickerOpen.value = false
+  discoveringSources.value = false
+  discoverySequence += 1
+}
+function closeDialogs() {
+  closeEditor()
+  closePicker()
+}
+watch(selectedMode, () => {
+  closeDialogs()
   sourceError.value = ''
+})
+onIonViewWillEnter(() => {
+  catalogState.value = loadSourceCatalogState()
+})
+onIonViewWillLeave(closeDialogs)
 
+async function discoverSources() {
+  if (discoveringSources.value) return
+  const sequence = ++discoverySequence
+  discoveringSources.value = true
+  pickerError.value = ''
+  pickerSaveError.value = ''
+  candidates.value = []
   try {
     const result = await fetchCustomSourceDefinitions()
-    const customState = catalogState.value.modes.custom
-    const nextSources = mergeSourceDefinitions(result.sources, customState.manualSources)
-    catalogState.value = {
-      ...catalogState.value,
-      modes: {
-        ...catalogState.value.modes,
-        custom: {
-          ...customState,
-          sources: nextSources,
-          remoteSnapshot: result.sources,
-        },
-      },
-    }
-    saveSourceCatalogState(catalogState.value)
-    reloadCatalog()
+    if (sequence !== discoverySequence || !pickerOpen.value || !isCustomMode.value) return
+    candidates.value = result.sources
   } catch (error) {
+    if (sequence !== discoverySequence || !pickerOpen.value) return
     const message = error instanceof Error ? error.message : ''
-    sourceError.value =
+    pickerError.value = t(
       message === 'Backend source discovery is not supported'
-        ? t('settings.online_search.music_client.discover_unsupported')
-        : t('settings.online_search.music_client.discover_failed')
+        ? 'settings.online_search.music_client.discover_unsupported'
+        : 'settings.online_search.music_client.discover_failed'
+    )
   } finally {
-    discoveringSources.value = false
+    if (sequence === discoverySequence) discoveringSources.value = false
   }
 }
-
-const resetManualDraft = () => {
-  editingManualSourceId.value = null
-  manualDraft.sourceId = ''
-  manualDraft.name = ''
-  manualDraft.icon = ''
-  manualDraft.displayNameZh = ''
-  manualDraft.displayNameEn = ''
+function openPicker() {
+  pickerOpen.value = true
+  void discoverSources()
 }
-
-const editManualSource = (source: MusicSourceDefinition) => {
-  editingManualSourceId.value = source.sourceId
-  manualDraft.sourceId = source.sourceId
-  manualDraft.name = source.name
-  manualDraft.icon = source.icon
-  manualDraft.displayNameZh = source.displayName['zh-CN']
-  manualDraft.displayNameEn = source.displayName['en-US']
-  sourceError.value = ''
-}
-
-const saveManualSource = () => {
-  sourceError.value = ''
+function addSelectedSources(selected: MusicSourceDefinition[]) {
   try {
-    const candidate = {
-      sourceId: manualDraft.sourceId,
-      name: manualDraft.name,
-      icon: manualDraft.icon,
-      displayName: {
-        'zh-CN': manualDraft.displayNameZh,
-        'en-US': manualDraft.displayNameEn,
-      },
-    }
-    const customState = catalogState.value.modes.custom
-    const manual = editingManualSourceId.value
-      ? updateManualSource(customState.manualSources, editingManualSourceId.value, candidate)
-      : addManualSource(customState.manualSources, candidate)
-    const enabledSourceIds = new Set(customState.enabledSourceIds)
-    const sources = mergeSourceDefinitions(customState.remoteSnapshot, manual)
-    const validIds = new Set(sources.map((source) => source.sourceId))
-    for (const sourceId of enabledSourceIds) {
-      if (!validIds.has(sourceId)) enabledSourceIds.delete(sourceId)
-    }
-    catalogState.value = {
-      ...catalogState.value,
-      modes: {
-        ...catalogState.value.modes,
-        custom: {
-          ...customState,
-          sources,
-          manualSources: manual,
-          enabledSourceIds: [...enabledSourceIds].filter((sourceId) => validIds.has(sourceId)),
-        },
-      },
-    }
-    saveSourceCatalogState(catalogState.value)
-    reloadCatalog()
-    resetManualDraft()
+    const current = catalogState.value.modes.custom
+    const sources = mergeSourceDefinitions(current.sources, selected)
+    const added = sources.slice(current.sources.length)
+    commitMode('custom', {
+      sources,
+      enabledSourceIds: [
+        ...new Set([...current.enabledSourceIds, ...added.map((source) => source.sourceId)]),
+      ],
+    })
+    closePicker()
+  } catch {
+    pickerSaveError.value = t('settings.online_search.music_client.save_failed')
+  }
+}
+function saveSource(candidate: MusicSourceDefinition) {
+  editorError.value = ''
+  try {
+    const current = catalogState.value.modes.custom
+    const originalId = editingSource.value?.sourceId
+    const sources = originalId
+      ? updateSource(current.sources, originalId, candidate)
+      : addSource(current.sources, candidate)
+    const normalizedId = candidate.sourceId.trim()
+    const enabled = new Set(current.enabledSourceIds)
+    if (!originalId || enabled.delete(originalId)) enabled.add(normalizedId)
+    commitMode('custom', { sources, enabledSourceIds: [...enabled] })
+    closeEditor()
   } catch (error) {
     const message = error instanceof Error ? error.message : ''
-    sourceError.value =
-      message.includes('control character') || message.includes('length exceeds')
-        ? t('settings.online_search.music_client.manual_invalid')
-        : t('settings.online_search.music_client.manual_save_failed')
+    editorError.value = t(
+      message.includes('Duplicate')
+        ? 'settings.online_search.music_client.duplicate_source'
+        : message.includes('music source')
+          ? 'settings.online_search.music_client.invalid_source'
+          : 'settings.online_search.music_client.save_failed'
+    )
   }
 }
-
-const deleteManualSource = (sourceId: string) => {
-  sourceError.value = ''
+function deleteSource(sourceId: string) {
   try {
-    const customState = catalogState.value.modes.custom
-    const manual = removeManualSource(customState.manualSources, sourceId)
-    const sources = mergeSourceDefinitions(customState.remoteSnapshot, manual)
-    const validIds = new Set(sources.map((source) => source.sourceId))
-    catalogState.value = {
-      ...catalogState.value,
-      modes: {
-        ...catalogState.value.modes,
-        custom: {
-          ...customState,
-          sources,
-          manualSources: manual,
-          enabledSourceIds: customState.enabledSourceIds.filter((id) => validIds.has(id)),
-        },
-      },
-    }
-    saveSourceCatalogState(catalogState.value)
-    reloadCatalog()
-    if (editingManualSourceId.value === sourceId) resetManualDraft()
+    const current = catalogState.value.modes.custom
+    commitMode('custom', {
+      sources: removeSource(current.sources, sourceId),
+      enabledSourceIds: current.enabledSourceIds.filter((id) => id !== sourceId),
+    })
+    sourceError.value = ''
   } catch {
-    sourceError.value = t('settings.online_search.music_client.manual_delete_failed')
+    sourceError.value = t('settings.online_search.music_client.delete_failed')
   }
 }
 </script>
 
 <template>
   <ion-page>
-    <div class="settings-page">
-      <PageTitle :go-back="goBack" :title="$t('settings.online_search.music_client.title')" />
-      <div class="settings-content">
+    <div class="settings-page source-settings-page">
+      <PageTitle
+        :go-back="() => router.back()"
+        :title="$t('settings.online_search.music_client.title')"
+      />
+      <div class="settings-content" :class="{ 'with-source-fab': isCustomMode }">
         <section class="settings-group source-mode-group">
           <h2 class="group-title">{{ $t('settings.online_search.music_client.manage_mode') }}</h2>
+          <div class="source-mode-control">
+            <HorizontalSelect v-model="selectedMode" :options="modeOptions" />
+          </div>
           <p class="group-footer">
             {{ $t('settings.online_search.music_client.manage_mode_desc') }}
           </p>
-          <HorizontalSelect v-model="selectedMode" :options="modeOptions" />
         </section>
         <section class="settings-group">
-          <div v-if="isCustomMode" class="custom-source-tools">
-            <p class="group-footer custom-source-description">
-              {{ $t('settings.online_search.music_client.custom_sources_desc') }}
-            </p>
+          <div class="source-list-header">
+            <h2 class="source-list-title">
+              {{ $t('settings.online_search.music_client.sources_heading') }}
+              <span class="source-count">{{ clientEntries.length }}</span>
+            </h2>
             <button
-              class="primary-action source-discovery-action"
+              v-if="isCustomMode"
+              class="source-fetch-action"
               data-testid="discover-sources"
-              :disabled="discoveringSources"
               type="button"
-              @click="discoverSources"
+              @click="openPicker"
             >
-              <Icon icon="mdi:cloud-download-outline" :width="20" aria-hidden="true" />
-              {{
-                discoveringSources
-                  ? $t('settings.online_search.music_client.discovering')
-                  : $t('settings.online_search.music_client.discover')
-              }}
+              <Icon icon="mdi:cloud-download-outline" :width="18" aria-hidden="true" />
+              {{ $t('settings.online_search.music_client.discover') }}
             </button>
           </div>
-          <p v-if="sourceError" aria-live="polite" class="settings-error" role="alert">
+          <p v-if="sourceError" class="settings-error source-error" role="alert">
             {{ sourceError }}
           </p>
-          <p v-if="clientEntries.length === 0" class="group-footer empty-sources">
-            {{ $t('settings.online_search.music_client.empty') }}
+          <p v-if="!clientEntries.length" class="group-footer source-empty">
+            {{
+              $t(
+                isCustomMode
+                  ? 'settings.online_search.music_client.custom_empty'
+                  : 'settings.online_search.music_client.empty'
+              )
+            }}
           </p>
           <MusicClientConfig
             v-for="source in clientEntries"
             :key="source.sourceId"
+            :checked="currentModeState.enabledSourceIds.includes(source.sourceId)"
+            :disabled="isSourceDisabled(source)"
+            :description="getSourceDescription(source)"
+            :icon="source.icon || 'mingcute:music-line'"
+            :title="getDisplayName(source)"
             :change="
               (event) => toggleSource(source.sourceId, (event.target as HTMLInputElement).checked)
             "
-            :checked="currentModeState.enabledSourceIds.includes(source.sourceId)"
-            :description="getSourceDescription(source)"
-            :disabled="isSourceDisabled(source)"
-            :icon="source.icon === '' ? 'mingcute:music-line' : source.icon"
-            :title="getDisplayName(source)"
-          />
-        </section>
-        <section v-if="isCustomMode" class="settings-group manual-source-group">
-          <h2 class="group-title">
-            {{ $t('settings.online_search.music_client.manual_sources_title') }}
-          </h2>
-          <p class="group-footer">
-            {{ $t('settings.online_search.music_client.manual_sources_desc') }}
-          </p>
-          <div v-if="manualSources.length" class="manual-source-list">
-            <div v-for="source in manualSources" :key="source.sourceId" class="manual-source-row">
-              <div class="manual-source-summary">
-                <strong>{{ getDisplayName(source) }}</strong>
-                <span>{{ source.sourceId }} · {{ source.name }}</span>
-              </div>
-              <div class="manual-source-actions">
-                <button
-                  class="secondary-action compact-action"
-                  :data-testid="`edit-manual-${source.sourceId}`"
-                  type="button"
-                  @click="editManualSource(source)"
-                >
-                  <Icon icon="mdi:pencil-outline" :width="18" aria-hidden="true" />
-                  {{ $t('settings.online_search.music_client.manual_edit') }}
-                </button>
-                <button
-                  class="secondary-action compact-action"
-                  :data-testid="`delete-manual-${source.sourceId}`"
-                  type="button"
-                  @click="deleteManualSource(source.sourceId)"
-                >
-                  <Icon icon="mdi:delete-outline" :width="18" aria-hidden="true" />
-                  {{ $t('settings.online_search.music_client.manual_delete') }}
-                </button>
-              </div>
-            </div>
-          </div>
-          <p v-else class="group-footer manual-empty">
-            {{ $t('settings.online_search.music_client.manual_empty') }}
-          </p>
-          <div class="manual-source-form">
-            <label class="manual-field">
-              <span>{{ $t('settings.online_search.music_client.manual_source_id') }}</span>
-              <input
-                v-model="manualDraft.sourceId"
-                class="text-input"
-                data-testid="manual-source-sourceId"
-                type="text"
-              />
-            </label>
-            <label class="manual-field">
-              <span>{{ $t('settings.online_search.music_client.manual_name') }}</span>
-              <input
-                v-model="manualDraft.name"
-                class="text-input"
-                data-testid="manual-source-name"
-                type="text"
-              />
-            </label>
-            <label class="manual-field">
-              <span>{{ $t('settings.online_search.music_client.manual_icon') }}</span>
-              <input
-                v-model="manualDraft.icon"
-                class="text-input"
-                data-testid="manual-source-icon"
-                type="text"
-              />
-            </label>
-            <label class="manual-field">
-              <span>{{ $t('settings.online_search.music_client.manual_display_zh') }}</span>
-              <input
-                v-model="manualDraft.displayNameZh"
-                class="text-input"
-                data-testid="manual-source-display-zh"
-                type="text"
-              />
-            </label>
-            <label class="manual-field">
-              <span>{{ $t('settings.online_search.music_client.manual_display_en') }}</span>
-              <input
-                v-model="manualDraft.displayNameEn"
-                class="text-input"
-                data-testid="manual-source-display-en"
-                type="text"
-              />
-            </label>
-            <div class="manual-source-form-actions">
+          >
+            <template v-if="isCustomMode" #actions>
               <button
-                class="primary-action"
-                data-testid="save-manual-source"
+                class="source-icon-action"
+                :data-testid="`edit-source-${source.sourceId}`"
                 type="button"
-                @click="saveManualSource"
+                :aria-label="
+                  $t('settings.online_search.music_client.edit_named', {
+                    name: getDisplayName(source),
+                  })
+                "
+                @click="openEditor(source)"
               >
-                <Icon icon="mdi:content-save-outline" :width="20" aria-hidden="true" />
-                {{
-                  editingManualSourceId
-                    ? $t('settings.online_search.music_client.manual_save')
-                    : $t('settings.online_search.music_client.manual_add')
-                }}
+                <Icon icon="mdi:pencil-outline" :width="20" aria-hidden="true" />
               </button>
               <button
-                v-if="editingManualSourceId"
-                class="secondary-action"
+                class="source-icon-action"
+                :data-testid="`delete-source-${source.sourceId}`"
                 type="button"
-                @click="resetManualDraft"
+                :aria-label="
+                  $t('settings.online_search.music_client.remove_named', {
+                    name: getDisplayName(source),
+                  })
+                "
+                @click="deleteSource(source.sourceId)"
               >
-                {{ $t('settings.online_search.music_client.manual_cancel') }}
+                <Icon icon="mdi:delete-outline" :width="20" aria-hidden="true" />
               </button>
-            </div>
-          </div>
+            </template>
+          </MusicClientConfig>
         </section>
       </div>
+      <button
+        v-if="isCustomMode"
+        class="source-add-fab"
+        data-testid="add-source"
+        type="button"
+        :aria-label="$t('settings.online_search.music_client.add_title')"
+        :title="$t('settings.online_search.music_client.add_title')"
+        @click="openEditor()"
+      >
+        <Icon icon="mdi:plus" :width="28" aria-hidden="true" />
+      </button>
+      <SourceEditorDialog
+        v-if="editorOpen && isCustomMode"
+        :source="editingSource"
+        :error="editorError"
+        @close="closeEditor"
+        @save="saveSource"
+      />
+      <SourcePickerDialog
+        v-if="pickerOpen && isCustomMode"
+        :sources="candidates"
+        :existing="catalogState.modes.custom.sources"
+        :loading="discoveringSources"
+        :error="pickerError"
+        :save-error="pickerSaveError"
+        @close="closePicker"
+        @retry="discoverSources"
+        @confirm="addSelectedSources"
+      />
     </div>
   </ion-page>
 </template>
 
-<style lang="scss" scoped>
+<style scoped lang="scss">
 @use '../../theme/settings.scss';
-
-.source-mode-group {
-  padding-bottom: var(--space-2);
+.source-settings-page {
+  position: relative;
 }
-
-.source-mode-group :deep(.horizontal-select) {
-  margin: 0 var(--space-4) var(--space-3);
+.with-source-fab {
+  padding-bottom: calc(100px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
 }
-
-.empty-sources {
-  margin: 0;
+.source-mode-control {
+  padding: var(--space-2) var(--space-4) 0;
 }
-
-.custom-source-tools {
-  padding: 0 var(--space-4) var(--space-3);
-}
-
-.custom-source-description {
-  padding: var(--space-2) 0 var(--space-3);
-}
-
-.source-discovery-action,
-.manual-source-form-actions {
+.source-mode-control :deep(.horizontal-select) {
   display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.source-discovery-action {
+  box-sizing: border-box;
   width: 100%;
+}
+.source-mode-control :deep(.select-item) {
+  box-sizing: border-box;
+  flex: 1 1 0;
   justify-content: center;
+  min-width: 0;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-1);
 }
-
-.settings-error {
-  margin: 0;
-  padding: 0 var(--space-4) var(--space-3);
-}
-
-.manual-source-group {
-  padding-bottom: var(--space-4);
-}
-
-.manual-source-list {
-  display: flex;
-  flex-direction: column;
-}
-
-.manual-source-row {
+.source-list-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  border-top: 1px solid var(--hairline);
+  min-height: 52px;
+  padding: 0 var(--space-4);
 }
-
-.manual-source-summary {
+.source-list-title {
   display: flex;
-  flex-direction: column;
-  min-width: 0;
-  gap: 2px;
-
-  strong,
-  span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  span {
-    color: var(--text-tertiary);
-    font-size: var(--font-size-xs);
-  }
-}
-
-.manual-source-actions {
-  display: flex;
-  flex-shrink: 0;
+  align-items: baseline;
   gap: var(--space-2);
-}
-
-.compact-action {
-  min-height: 36px;
-  padding: 0 var(--space-2);
-}
-
-.manual-empty {
   margin: 0;
-}
-
-.manual-source-form {
-  display: grid;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4) 0;
-}
-
-.manual-field {
-  display: grid;
-  gap: var(--space-1);
-  color: var(--text-secondary);
+  min-width: 0;
   font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--text-color);
 }
-
-.manual-field .text-input {
-  width: 100%;
-  box-sizing: border-box;
+.source-count {
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-normal);
+  color: var(--text-tertiary);
 }
+.source-fetch-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  gap: var(--space-1);
+  min-height: 44px;
+  padding: 0 var(--space-2);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+.source-add-fab {
+  position: absolute;
+  right: var(--space-5);
+  bottom: calc(var(--space-5) + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--primary-color);
+  color: var(--on-primary-color);
+  box-shadow: var(--elevation-3);
+  cursor: pointer;
+  transition: background-color var(--duration-fast) ease;
 
-.manual-source-form-actions {
-  flex-wrap: wrap;
+  &:hover,
+  &:active {
+    background: var(--primary-color-dark);
+  }
+}
+.source-fetch-action:focus-visible,
+.source-add-fab:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 3px;
+}
+.source-empty {
+  margin: 0;
+  padding-top: var(--space-4);
+  padding-bottom: var(--space-5);
+  line-height: var(--line-height-normal);
+}
+.source-icon-action {
+  @include icon-button(44px);
+  flex-shrink: 0;
+}
+.source-error {
+  padding: var(--space-3) var(--space-4);
 }
 </style>

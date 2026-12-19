@@ -107,62 +107,80 @@ onIonViewWillEnter(() => {
         :go-back="() => router.back()"
         :title="$t('settings.online_search.custom_backend.title')"
       />
-      <div class="settings-content">
-        <section class="settings-group custom-backend-group">
-          <p class="group-footer backend-intro">
-            {{ $t('settings.online_search.custom_backend.desc') }}
-          </p>
+      <div class="settings-content backend-content">
+        <p class="backend-intro">
+          {{ $t('settings.online_search.custom_backend.desc') }}
+        </p>
+        <section class="settings-group backend-connection">
+          <div class="backend-section-header">
+            <h2 class="backend-section-title">
+              {{ $t('settings.online_search.custom_backend.connection_heading') }}
+            </h2>
+            <span class="backend-status">
+              <Icon
+                v-if="configured"
+                icon="mdi:check-circle-outline"
+                :width="16"
+                aria-hidden="true"
+              />
+              {{
+                $t(
+                  configured
+                    ? 'settings.online_search.custom_backend.status_configured'
+                    : 'settings.online_search.custom_backend.status_empty'
+                )
+              }}
+            </span>
+          </div>
+          <div class="settings-form">
+            <label class="settings-field">
+              <span>{{ $t('settings.online_search.custom_backend.base_url') }}</span>
+              <input
+                v-model="baseUrl"
+                autocomplete="url"
+                class="text-input"
+                inputmode="url"
+                autocapitalize="none"
+                :spellcheck="false"
+                :disabled="busy"
+                :placeholder="$t('settings.online_search.custom_backend.base_url_placeholder')"
+                type="url"
+              />
+            </label>
 
-          <label class="backend-field setting-item">
-            <span class="setting-row field-heading"
-              ><span class="item-left"
-                ><Icon
-                  icon="mdi:link-variant"
-                  class="item-icon"
-                  :width="22"
-                  aria-hidden="true"
-                /><span class="item-label">{{
-                  $t('settings.online_search.custom_backend.base_url')
-                }}</span></span
-              ></span
-            >
-            <input
-              v-model="baseUrl"
-              autocomplete="url"
-              class="text-input"
-              inputmode="url"
-              :placeholder="$t('settings.online_search.custom_backend.base_url_placeholder')"
-              type="url"
-            />
-          </label>
-
-          <label class="backend-field setting-item">
-            <span class="setting-row field-heading"
-              ><span class="item-left"
-                ><Icon
-                  icon="mdi:key-outline"
-                  class="item-icon"
-                  :width="22"
-                  aria-hidden="true"
-                /><span class="item-label">{{
-                  $t('settings.online_search.custom_backend.secret')
-                }}</span></span
-              ></span
-            >
-            <input
-              v-model="secret"
-              autocomplete="new-password"
-              class="text-input"
-              :placeholder="$t('settings.online_search.custom_backend.secret_placeholder')"
-              type="password"
-            />
-          </label>
-          <div class="credential-note">
-            <Icon icon="mdi:shield-lock-outline" :width="18" aria-hidden="true" />
-            <p>{{ $t('settings.online_search.custom_backend.secret_desc') }}</p>
+            <div class="settings-field">
+              <label for="custom-backend-secret">
+                {{ $t('settings.online_search.custom_backend.secret') }}
+              </label>
+              <input
+                id="custom-backend-secret"
+                v-model="secret"
+                aria-describedby="custom-secret-note"
+                autocomplete="new-password"
+                class="text-input"
+                :disabled="busy"
+                :placeholder="
+                  $t(
+                    configured
+                      ? 'settings.online_search.custom_backend.secret_placeholder_configured'
+                      : 'settings.online_search.custom_backend.secret_placeholder'
+                  )
+                "
+                type="password"
+              />
+              <span id="custom-secret-note" class="settings-field-note">
+                {{ $t('settings.online_search.custom_backend.secret_desc') }}
+              </span>
+              <span v-if="configured" class="settings-field-note">
+                {{ $t('settings.online_search.custom_backend.configured') }}
+              </span>
+            </div>
           </div>
         </section>
         <section class="settings-group custom-backend-options">
+          <h2 class="backend-section-title backend-network-title">
+            {{ $t('settings.online_search.custom_backend.network_heading') }}
+          </h2>
           <FunctionSwitch
             :checked="allowInsecureHttp"
             :change="
@@ -173,41 +191,39 @@ onIonViewWillEnter(() => {
             :title="$t('settings.online_search.custom_backend.allow_http')"
           />
         </section>
-        <section class="settings-group backend-footer">
-          <p v-if="errorMessage" aria-live="polite" class="settings-error" role="alert">
-            {{ errorMessage }}
-          </p>
-          <p v-if="saved" aria-live="polite" class="settings-success">
-            {{ $t('settings.online_search.custom_backend.saved') }}
-          </p>
-          <p v-if="configured && !saved" class="configured-hint">
-            {{ $t('settings.online_search.custom_backend.configured') }}
-          </p>
-
-          <div class="backend-actions">
-            <button
-              class="primary-action"
-              data-testid="save-custom-search"
-              :disabled="busy"
-              type="button"
-              @click="save"
-            >
-              <Icon icon="mdi:content-save-outline" :width="20" aria-hidden="true" />
-              {{ saveLabel }}
-            </button>
-            <button
-              class="secondary-action"
-              data-testid="clear-custom-search"
-              :disabled="busy || !configured"
-              type="button"
-              @click="clear"
-            >
-              <Icon icon="mdi:delete-outline" :width="20" aria-hidden="true" />
-              {{ $t('settings.online_search.custom_backend.clear') }}
-            </button>
-          </div>
-        </section>
       </div>
+      <footer class="backend-footer">
+        <p v-if="errorMessage" aria-live="polite" class="settings-error" role="alert">
+          {{ errorMessage }}
+        </p>
+        <p v-if="saved" aria-live="polite" class="settings-success" role="status">
+          {{ $t('settings.online_search.custom_backend.saved') }}
+        </p>
+
+        <div class="settings-form-actions">
+          <button
+            class="primary-action"
+            data-testid="save-custom-search"
+            :disabled="busy"
+            type="button"
+            @click="save"
+          >
+            <Icon icon="mdi:content-save-outline" :width="20" aria-hidden="true" />
+            {{ saveLabel }}
+          </button>
+          <button
+            v-if="configured"
+            class="secondary-action"
+            data-testid="clear-custom-search"
+            :disabled="busy || !configured"
+            type="button"
+            @click="clear"
+          >
+            <Icon icon="mdi:delete-outline" :width="20" aria-hidden="true" />
+            {{ $t('settings.online_search.custom_backend.clear') }}
+          </button>
+        </div>
+      </footer>
     </div>
   </ion-page>
 </template>
@@ -215,47 +231,67 @@ onIonViewWillEnter(() => {
 <style lang="scss" scoped>
 @use '../../theme/settings.scss';
 
+.backend-content {
+  min-height: 0;
+  padding-bottom: var(--space-5);
+}
 .backend-intro {
   margin: 0;
-}
-.backend-field {
-  padding-bottom: var(--space-4);
-}
-.field-heading {
-  min-height: 44px;
-}
-.backend-field .text-input {
-  width: calc(100% - var(--space-4) * 2 - 34px);
-  margin-left: calc(var(--space-4) + 34px);
-}
-.credential-note {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  padding: 0 var(--space-4) var(--space-3) calc(var(--space-4) + 34px);
-  color: var(--text-tertiary);
-  font-size: var(--font-size-xs);
+  padding: var(--space-2) var(--space-4) var(--space-5);
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
   line-height: var(--line-height-normal);
-  svg {
-    flex-shrink: 0;
-    margin-top: 2px;
-  }
-  p {
-    margin: 0;
-  }
 }
-.backend-footer {
-  padding: var(--space-4);
+.backend-connection {
+  padding-top: 0;
 }
-.configured-hint {
+.backend-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 0 var(--space-4) var(--space-1);
+}
+.backend-section-title {
   margin: 0;
+  color: var(--text-color);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+.backend-status {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: var(--space-1);
   color: var(--text-secondary);
   font-size: var(--font-size-xs);
 }
-.backend-actions {
-  display: flex;
-  flex-wrap: wrap;
+.backend-network-title {
+  padding: var(--space-3) var(--space-4) var(--space-1);
+}
+.backend-footer {
+  flex-shrink: 0;
+  display: grid;
   gap: var(--space-3);
-  padding-top: var(--space-3);
+  padding: var(--space-4);
+  padding-bottom: calc(
+    var(--space-4) + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))
+  );
+  border-top: 1px solid var(--hairline);
+  background: var(--settings-bg);
+
+  .settings-form-actions {
+    display: flex;
+    align-items: stretch;
+  }
+
+  .primary-action {
+    flex: 1;
+  }
+
+  .secondary-action {
+    flex-shrink: 0;
+    font-size: var(--font-size-sm);
+  }
 }
 </style>

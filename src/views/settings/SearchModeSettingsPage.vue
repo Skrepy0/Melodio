@@ -137,11 +137,39 @@ onIonViewWillEnter(refresh)
   white-space: normal;
 }
 .mode-radio {
+  appearance: none;
+  -webkit-appearance: none;
+  display: grid;
+  place-content: center;
   width: 20px;
   height: 20px;
   margin: 0;
   flex-shrink: 0;
-  accent-color: var(--primary-color);
+  border: 2px solid var(--hairline-strong);
+  border-radius: var(--radius-full);
+  background: transparent;
+  cursor: inherit;
+
+  &::before {
+    content: '';
+    width: 10px;
+    height: 10px;
+    border-radius: var(--radius-full);
+    background: var(--primary-color);
+    transform: scale(0);
+  }
+
+  &:checked {
+    border-color: var(--primary-color);
+
+    &::before {
+      transform: scale(1);
+    }
+  }
+
+  &:disabled {
+    opacity: 0.5;
+  }
 }
 .mode-radio:focus-visible {
   outline: 2px solid var(--primary-color);

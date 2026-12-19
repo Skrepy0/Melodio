@@ -10,14 +10,12 @@ import {
 import type { SearchMode } from '@/services/search/session'
 
 export const SOURCE_CATALOG_STORAGE_KEY = 'music_source_catalog'
-export const SOURCE_CATALOG_SCHEMA_VERSION = 1
+export const SOURCE_CATALOG_SCHEMA_VERSION = 2
 const LEGACY_MUSIC_CLIENT_STATUS_KEY = 'music_client_status'
 
 export interface SourceCatalogModeState {
   sources: MusicSourceDefinition[]
   enabledSourceIds: string[]
-  remoteSnapshot: MusicSourceDefinition[]
-  manualSources: MusicSourceDefinition[]
 }
 
 export interface SourceCatalogState {
@@ -35,8 +33,6 @@ const cloneDefinitions = (values: MusicSourceDefinition[]) =>
 const cloneModeState = (state: SourceCatalogModeState): SourceCatalogModeState => ({
   sources: cloneDefinitions(state.sources),
   enabledSourceIds: [...state.enabledSourceIds],
-  remoteSnapshot: cloneDefinitions(state.remoteSnapshot),
-  manualSources: cloneDefinitions(state.manualSources),
 })
 
 const cloneState = (state: SourceCatalogState): SourceCatalogState => ({
@@ -73,8 +69,6 @@ const createModeState = (
 ): SourceCatalogModeState => ({
   sources: cloneDefinitions(sources),
   enabledSourceIds: [...new Set(enabledSourceIds)],
-  remoteSnapshot: [],
-  manualSources: [],
 })
 
 export const createDefaultSourceCatalogState = (): SourceCatalogState => {
@@ -104,28 +98,34 @@ const readStringArray = (value: unknown): string[] | null => {
   return [...new Set(result.map((item) => item.trim()))]
 }
 
-const readModeState = (value: unknown): SourceCatalogModeState | null => {
+const readModeState = (value: unknown, legacyCustom = false): SourceCatalogModeState | null => {
   if (!isObject(value)) return null
-  const sources = validateSourceDefinitions(value.sources)
-  const remoteSnapshot = validateSourceDefinitions(value.remoteSnapshot ?? [])
-  const manualSources = validateSourceDefinitions(value.manualSources ?? [])
+  let sources = validateSourceDefinitions(value.sources)
+  if (legacyCustom) {
+    sources = mergeSourceDefinitions(
+      mergeSourceDefinitions(sources, value.remoteSnapshot ?? []),
+      value.manualSources ?? []
+    )
+  }
   const enabledSourceIds = readStringArray(value.enabledSourceIds)
   if (!enabledSourceIds) return null
   return {
     sources,
     enabledSourceIds,
-    remoteSnapshot,
-    manualSources,
   }
 }
 
 const readPersistedState = (value: unknown): SourceCatalogState | null => {
-  if (!isObject(value) || value.schemaVersion !== SOURCE_CATALOG_SCHEMA_VERSION) return null
+  if (
+    !isObject(value) ||
+    (value.schemaVersion !== 1 && value.schemaVersion !== SOURCE_CATALOG_SCHEMA_VERSION)
+  )
+    return null
   if (!isObject(value.modes)) return null
 
   const embedded = readModeState(value.modes.embedded)
   const official = readModeState(value.modes.official)
-  const custom = readModeState(value.modes.custom)
+  const custom = readModeState(value.modes.custom, value.schemaVersion === 1)
   if (!embedded || !official || !custom) return null
 
   return {
@@ -183,9 +183,17 @@ export const loadSourceCatalogState = (): SourceCatalogState => {
             rawOfficial.sources.length !== parsed.modes.official.sources.length) ||
           (Array.isArray(rawOfficial.enabledSourceIds) &&
             rawOfficial.enabledSourceIds.length !== parsed.modes.official.enabledSourceIds.length)
-        if (!restored.migrationCompleted || needsOfficialCleanup) {
+        if (
+          !restored.migrationCompleted ||
+          needsOfficialCleanup ||
+          (isObject(raw) && raw.schemaVersion !== SOURCE_CATALOG_SCHEMA_VERSION)
+        ) {
           restored.migrationCompleted = true
-          saveSourceCatalogState(parsed)
+          try {
+            saveSourceCatalogState(restored)
+          } catch {
+            // A failed write must not replace a valid catalog with defaults.
+          }
         }
         return restored
       }
@@ -207,10 +215,7 @@ export const saveSourceCatalogState = (state: SourceCatalogState): void => {
   const next = cloneState(state)
   next.schemaVersion = SOURCE_CATALOG_SCHEMA_VERSION
   next.migrationCompleted = true
-  next.modes.custom.sources = mergeSourceDefinitions(
-    next.modes.custom.remoteSnapshot,
-    next.modes.custom.manualSources
-  )
+  next.modes.custom.sources = validateSourceDefinitions(next.modes.custom.sources)
   localStorage.setItem(SOURCE_CATALOG_STORAGE_KEY, JSON.stringify(next))
 }
 
