@@ -6,6 +6,10 @@ import {
   SOURCE_ICON_MAX_LENGTH,
   type MusicSourceDefinition,
 } from '@/services/search/sourceCatalog'
+import { parseI18n } from '@/utils/functions.js'
+import { LANGS } from '@/i18n/index.js'
+import { useAppStore } from '@/stores/app.js'
+const currnetLang = useAppStore().getLanguage()
 const props = defineProps<{ source: MusicSourceDefinition | null; error: string }>()
 const emit = defineEmits<{
   (event: 'close'): void
@@ -15,11 +19,19 @@ const draft = reactive({
   sourceId: props.source?.sourceId ?? '',
   name: props.source?.name ?? '',
   icon: props.source?.icon ?? '',
+  displayNameRawString: '',
   displayName: {
     'zh-CN': props.source?.displayName['zh-CN'] ?? '',
     'en-US': props.source?.displayName['en-US'] ?? '',
   },
 })
+const updateDisplayName = (e: Event) => {
+  const rawString: string = (e.target as HTMLInputElement).value
+  const parsedLang = parseI18n(rawString)
+  for (const key of LANGS) {
+    draft.displayName[key] = parsedLang[key] === '' ? parsedLang[currnetLang] : parsedLang[key]
+  }
+}
 const submit = () => emit('save', { ...draft, displayName: { ...draft.displayName } })
 </script>
 
@@ -76,21 +88,12 @@ const submit = () => emit('save', { ...draft, displayName: { ...draft.displayNam
         />
       </label>
       <label class="settings-field">
-        <span>{{ $t('settings.online_search.music_client.display_zh') }}</span>
+        <span>{{ $t('settings.online_search.music_client.display') }}</span>
         <input
-          v-model="draft.displayName['zh-CN']"
+          :v-model="draft.displayNameRawString"
+          @input="updateDisplayName"
           class="text-input"
-          data-testid="source-display-zh"
-          :maxlength="SOURCE_TEXT_MAX_LENGTH"
-          required
-        />
-      </label>
-      <label class="settings-field">
-        <span>{{ $t('settings.online_search.music_client.display_en') }}</span>
-        <input
-          v-model="draft.displayName['en-US']"
-          class="text-input"
-          data-testid="source-display-en"
+          data-testid="source-display"
           :maxlength="SOURCE_TEXT_MAX_LENGTH"
           required
         />

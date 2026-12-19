@@ -7,7 +7,7 @@ import path from 'path'
 import { defineConfig } from 'vite'
 
 // https://vitejs.dev/config/
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [mdiIcons(), vue(), legacy()],
   resolve: {
     alias: {
@@ -41,16 +41,19 @@ export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
   },
-  server: {
-    host: '127.0.0.1',
-    port: 5173,
-    strictPort: true,
-    proxy: {
-      '/api': {
-        target: 'https://melodio-backend-mu.vercel.app',
-        changeOrigin: true,
-        secure: false,
-      },
-    },
-  },
-})
+  server:
+    mode === 'test'
+      ? undefined
+      : {
+          host: '127.0.0.1',
+          port: 5173,
+          strictPort: true,
+          proxy: {
+            '/api': {
+              target: 'https://melodio-backend-mu.vercel.app',
+              changeOrigin: true,
+              secure: false,
+            },
+          },
+        },
+}))

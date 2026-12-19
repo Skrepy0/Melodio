@@ -1,7 +1,7 @@
 import { createI18n } from 'vue-i18n'
 import zhCN from '@/locales/zh-CN.json'
 import enUS from '@/locales/en-US.json'
-
+export const LANGS = ['zh-CN', 'en-US'] as const
 const messages = {
   'zh-CN': zhCN,
   'en-US': enUS,

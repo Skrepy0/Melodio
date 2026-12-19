@@ -9,12 +9,12 @@ import { ref, watch } from 'vue'
 import { audio } from '@/utils/createAudio'
 
 import { i18n } from '@/i18n'
-
-const SUPPORTED_LOCALES = ['zh-CN', 'en-US']
+import { Lang } from '@/utils/interface'
+import { isLang } from '@/utils/functions'
 
 function getSystemLanguage(): string {
   const browserLang = navigator.language
-  if (SUPPORTED_LOCALES.includes(browserLang)) return browserLang
+  if (isLang(browserLang)) return browserLang
   const prefix = browserLang.split('-')[0]
   if (prefix === 'zh') return 'zh-CN'
   return 'en-US'
@@ -49,7 +49,7 @@ export const useSettingsStore = defineStore('settings', () => {
 
   const autoDelInvalidSongs = ref(true)
 
-  const currentLanguage = ref('zh-CN')
+  const currentLanguage = ref<Lang>('zh-CN')
 
   const isI18nReady = ref(false)
 
@@ -88,13 +88,13 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   function initLanguage() {
-    let targetLang: string
+    let targetLang: Lang
     const savedLang = localStorage.getItem('appLanguage')
-    if (savedLang && SUPPORTED_LOCALES.includes(savedLang)) {
+    if (savedLang && isLang(savedLang)) {
       targetLang = savedLang
     } else {
       const systemLang = getSystemLanguage()
-      targetLang = SUPPORTED_LOCALES.includes(systemLang) ? systemLang : 'en-US'
+      targetLang = isLang(systemLang) ? systemLang : 'en-US'
       localStorage.setItem('appLanguage', targetLang)
     }
     i18n.global.locale.value = targetLang
@@ -107,7 +107,7 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   function setLanguage(lang: string) {
-    if (!SUPPORTED_LOCALES.includes(lang)) return
+    if (!isLang(lang)) return
     currentLanguage.value = lang
     localStorage.setItem('appLanguage', lang)
     i18n.global.locale.value = lang
@@ -116,7 +116,7 @@ export const useSettingsStore = defineStore('settings', () => {
   function syncLanguageFromI18n() {
     const i18nLocale = i18n.global.locale.value
     if (i18nLocale !== currentLanguage.value) {
-      currentLanguage.value = i18nLocale
+      currentLanguage.value = i18nLocale as Lang
       localStorage.setItem('appLanguage', i18nLocale)
     }
   }

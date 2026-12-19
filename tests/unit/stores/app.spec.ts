@@ -7,6 +7,7 @@ import { emitNative, mockMethod, resetPlugins } from '../helpers/capacitor'
 import { makeOnlineSong, makePlaylist, makeSong, makeSongs } from '../helpers/factories'
 import { clearStorage, freshPinia } from '../helpers/store'
 import { getDominantColor } from '@/utils/dominantColor'
+import * as functions from '@/utils/functions'
 
 vi.mock('@/utils/createToast', () => ({
   default: {
@@ -20,17 +21,6 @@ vi.mock('@/utils/createToast', () => ({
 vi.mock('@/utils/dominantColor', () => ({
   getDominantColor: vi.fn(async () => null),
 }))
-
-// Queue cover resolution reaches the network; keep the store tests offline.
-vi.mock('@/utils/functions', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/utils/functions')>()
-  return {
-    ...actual,
-    fetchCoverFromWeb: vi.fn(async () => null),
-    getCachedCover: vi.fn(() => null),
-    getEmbeddedCover: vi.fn(async () => ({ path: '' })),
-  }
-})
 
 const native = (method: string, impl?: any) => mockMethod('NativeAudio', method, impl)
 
@@ -70,6 +60,11 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   vi.spyOn(console, 'log').mockImplementation(() => {})
+  // Spy on the real module instead of using an async importOriginal mock. The
+  // functions module participates in the store dependency graph, so an async
+  // mock factory can deadlock module initialization in a standalone run.
+  vi.spyOn(functions, 'fetchCoverFromWeb').mockResolvedValue(null)
+  vi.spyOn(functions, 'getCachedCover').mockReturnValue(null)
   mockMethod('Filesystem', 'getUri', async () => ({
     uri: 'file:///data/user/0/pkg/files/wallpaper.jpg',
   }))

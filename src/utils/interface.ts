@@ -1,4 +1,5 @@
 import { musicClientsConfig } from '@/config'
+import { LANGS } from '@/i18n'
 
 export interface MusicClientConfiguration {
   name: string
@@ -205,3 +206,6 @@ export interface OnlineSong {
   }
   identifier: string
 }
+
+export type I18nMap = Record<string, string>
+export type Lang = (typeof LANGS)[number]

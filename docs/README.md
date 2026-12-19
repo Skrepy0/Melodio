@@ -12,6 +12,7 @@
 - [Development guide](development.md) / [中文开发指南](chinese/development.md): prerequisites, source builds, and checks.
 - [Release guide](releasing.md): signing, versioning, and publishing.
 - [Melodio-v1 protocol](melodio-v1.md): proposed music-source discovery contract for custom backends.
+- [Source display-name rules](source-display-name.md): the multilingual input format and persistence rules for custom music-source names.
 - [Agent instructions](../AGENTS.md): repository working rules.
 
 Repository layout:

@@ -1,9 +1,10 @@
 import { Filesystem } from '@capacitor/filesystem'
-import { OnlineSong, Song } from './interface'
+import { I18nMap, Lang, OnlineSong, Song } from './interface'
 import { Capacitor } from '@capacitor/core'
 import { USER_AGENT } from '@/config'
 import { getCoverUrl, lookupCoverUrl, rememberCoverUrl } from './coverCache'
 import { getEmbeddedCover } from './createAudio'
+import { i18n, LANGS } from '@/i18n'
 
 export const getAccessibleUrl = (path: string): string => {
   if (!path) return ''
@@ -393,4 +394,71 @@ export async function resolveLocalCover(song: Song): Promise<string> {
   const result = await getEmbeddedCover(song.uri, song.id)
   const path = typeof result === 'string' ? result : result?.path
   return path ? getCoverSrc(path) : ''
+}
+/**
+ * 解析多语言内嵌文本。
+ *
+ * 示例:
+ *   parseI18n('酷我音乐')                          -> { zh_CN: '酷我音乐' }
+ *   parseI18n('酷我音乐{en_US}KuwoMusic')          -> { zh_CN: '酷我音乐', en_US: 'KuwoMusic' }
+ *   parseI18n('{zh_CN}酷我音乐{en_US}KuwoMusic')   -> { zh_CN: '酷我音乐', en_US: 'KuwoMusic' }
+ *   parseI18n('使用 \\{name\\} 变量')               -> { zh_CN: '使用 {name} 变量' }
+ */
+export function parseI18n(text: string, defaultLang: string | null = null): I18nMap {
+  const result: I18nMap = {}
+  let buf = ''
+  let lang: string | null = null // null 表示尚未遇到显式语言标记
+  const LANG_RE = /^[A-Za-z][A-Za-z0-9_-]*$/
+  if (!defaultLang) {
+    defaultLang = String(i18n.global.locale.value)
+  }
+  const commit = () => {
+    if (lang === null) {
+      if (buf.length > 0) result[defaultLang] = buf
+    } else {
+      result[lang] = buf
+    }
+    buf = ''
+  }
+
+  let i = 0
+  const n = text.length
+  while (i < n) {
+    const c = text[i]
+
+    if (c === '\\' && i + 1 < n) {
+      const nx = text[i + 1]
+      if (nx === '{' || nx === '}' || nx === '\\') {
+        buf += nx
+        i += 2
+        continue
+      }
+    }
+
+    if (c === '{') {
+      const close = text.indexOf('}', i + 1)
+      if (close !== -1) {
+        const tag = text.slice(i + 1, close)
+        if (LANG_RE.test(tag)) {
+          commit()
+          lang = tag
+          i = close + 1
+          continue
+        }
+      }
+    }
+
+    buf += c
+    i += 1
+  }
+  commit()
+
+  if (Object.keys(result).length === 0) {
+    result[defaultLang] = ''
+  }
+  return result
+}
+
+export function isLang(v: unknown): v is Lang {
+  return typeof v === 'string' && (LANGS as readonly string[]).includes(v)
 }

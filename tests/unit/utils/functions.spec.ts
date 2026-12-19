@@ -14,6 +14,7 @@ import {
   isInList,
   isPersistableCoverSource,
   isSafeCoverSource,
+  parseI18n,
   parseSearchError,
 } from '@/utils/functions'
 import { makeOnlineSong, makeSong, makeSongs } from '../helpers/factories'
@@ -532,5 +533,31 @@ describe('parseSearchError', () => {
 describe('DEFAULT_COVER', () => {
   it('is an inline SVG data URL', () => {
     expect(DEFAULT_COVER.startsWith('data:image/svg+xml,')).toBe(true)
+  })
+})
+
+describe('parseI18n', () => {
+  it('return a parsed multiple language json', () => {
+    expect(parseI18n('{zh-CN}哔哩哔哩{en-US}Bilibili', 'zh-CN')).toEqual({
+      'zh-CN': '哔哩哔哩',
+      'en-US': 'Bilibili',
+    })
+  })
+  it('return original string', () => {
+    expect(parseI18n('哔哩哔哩', 'zh-CN')).toEqual({
+      'zh-CN': '哔哩哔哩',
+    })
+  })
+  it('transfer { or }', () => {
+    // eslint-disable-next-line no-useless-escape
+    expect(parseI18n('哔哩哔哩\{', 'zh-CN')).toEqual({
+      // eslint-disable-next-line no-useless-escape
+      'zh-CN': '哔哩哔哩\{',
+    })
+  })
+  it('transfer \\', () => {
+    expect(parseI18n('哔哩哔哩\\', 'zh-CN')).toEqual({
+      'zh-CN': '哔哩哔哩\\',
+    })
   })
 })

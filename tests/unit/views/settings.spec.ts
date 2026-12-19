@@ -696,11 +696,10 @@ describe('MusicClientSettingsPage', () => {
     for (const [field, value] of [
       ['id', 'local'],
       ['name', 'localMusicClient'],
-      ['display-zh', 'Local'],
-      ['display-en', 'Local'],
     ]) {
       await wrapper.find(`[data-testid=source-${field}]`).setValue(value)
     }
+    await wrapper.find('[data-testid=source-display]').setValue('{zh-CN}Local{en-US}Local')
     await wrapper.find('.source-editor-form').trigger('submit')
     expect(wrapper.find('[role=dialog]').exists()).toBe(false)
     expect(storedCustom().sources).toHaveLength(1)
@@ -731,11 +730,10 @@ describe('MusicClientSettingsPage', () => {
     for (const [field, value] of [
       ['id', 'existing'],
       ['name', 'existingMusicClient'],
-      ['display-zh', 'Other'],
-      ['display-en', 'Other'],
     ]) {
       await wrapper.find(`[data-testid=source-${field}]`).setValue(value)
     }
+    await wrapper.find('[data-testid=source-display]').setValue('{zh-CN}Other{en-US}Other')
     await wrapper.find('.source-editor-form').trigger('submit')
     expect(wrapper.find('[role=dialog] [role=alert]').exists()).toBe(true)
     expect(storedCustom().sources).toEqual([customSource('existing')])
