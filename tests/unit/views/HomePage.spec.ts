@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import HomePage from '@/views/HomePage.vue'
 import { useAppStore } from '@/stores/app'
-import { makePlaylist, makeSongs } from '../helpers/factories'
+import { makePlaylist, makeSong, makeSongs } from '../helpers/factories'
 import { resetPlugins } from '../helpers/capacitor'
 import { mountComponent } from '../helpers/mount'
 import { clearStorage, freshPinia } from '../helpers/store'
@@ -75,13 +75,49 @@ describe('HomePage', () => {
     const { store, wrapper } = await mountHome()
     const songs = makeSongs(3)
     store.setAllSongs(songs)
-    // Re-mount so the page picks up the seeded library.
-    const fresh = mountComponent(HomePage)
     await nextTick()
 
-    expect(fresh.find('h1.title').text()).toBeTruthy()
-    expect(fresh.findAll('.song-item')).toHaveLength(3)
-    expect(wrapper.exists()).toBe(true)
+    expect(wrapper.find('h1.title').text()).toBeTruthy()
+    expect(wrapper.findAll('.song-item')).toHaveLength(3)
+  })
+
+  it('keeps the active search filter when a download updates the library', async () => {
+    const store = useAppStore()
+    await store.init()
+    store.setAllSongs(makeSongs(1))
+    const wrapper = mountComponent(HomePage)
+    await nextTick()
+    const search = wrapper.findComponent(SearchBox)
+    search.vm.$emit('update:modelValue', 'download')
+    search.vm.$emit('search')
+    await nextTick()
+
+    const matching = makeSong({ id: 'download', title: 'New download', uri: '/music/new.mp3' })
+    const other = makeSong({ id: 'other', title: 'Other music', uri: '/music/other.mp3' })
+    store.setAllSongs([matching, other, ...store.getAllSongs()])
+    await nextTick()
+
+    expect(wrapper.findComponent(PlayList).props('songs')).toEqual([matching])
+  })
+
+  it('keeps songs downloaded while the initial invalid-file check is pending', async () => {
+    const store = useAppStore()
+    await store.init()
+    const invalid = makeSong({ id: 'missing', uri: '/music/missing.mp3' })
+    const downloaded = makeSong({ id: 'download', uri: '/music/download.mp3' })
+    store.setAllSongs([invalid])
+    let finishCheck!: (exists: boolean) => void
+    vi.mocked(checkPlayableUrl).mockImplementation(
+      () => new Promise<boolean>((resolve) => (finishCheck = resolve))
+    )
+    const wrapper = mountComponent(HomePage)
+    await nextTick()
+
+    store.setAllSongs([downloaded, invalid])
+    finishCheck(false)
+
+    await vi.waitFor(() => expect(store.getAllSongs()).toEqual([downloaded]))
+    expect(wrapper.findComponent(PlayList).props('songs')).toEqual([downloaded])
   })
 
   it('shows the empty state for an empty library', async () => {

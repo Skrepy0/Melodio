@@ -81,10 +81,12 @@ onMounted(async () => {
       return { song, exists }
     })
   )
-  const validSongs = result.filter((item) => item.exists).map((item) => item.song)
   const invalidSongs = result.filter((item) => !item.exists).map((item) => item.song)
 
   if (invalidSongs.length !== 0) {
+    // Downloads can add or replace entries while these checks are awaiting native I/O.
+    const invalidEntries = new Set(invalidSongs)
+    const validSongs = appStore.getAllSongs().filter((song) => !invalidEntries.has(song))
     songsList.value = validSongs
     showSongsList.value = validSongs
     appStore.setAllSongs(validSongs)
@@ -298,6 +300,15 @@ const onPlaylistClick = (playlist: Playlist) => {
   appStore.setCurrentPlayListIndex(playlist.id)
   router.push('/song-list')
 }
+
+watch(
+  () => appStore.getAllSongs(),
+  (songs) => {
+    songsList.value = songs
+    if (appStore.getSelectedCategory() === 'tracks') onSearch()
+    else synchroShowSongsList()
+  }
+)
 
 watch(
   () => [appStore.getLikeList(), ...appStore.getSongLists()],

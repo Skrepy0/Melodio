@@ -204,4 +204,25 @@ describe('getSongInfoByPath', () => {
     mediaStore('getMediaMetadata', () => Promise.reject(new Error('not found')))
     await expect(getSongInfoByPath('/missing.mp3', makeOnlineSong())).resolves.toBeNull()
   })
+
+  it('uses online metadata for a confirmed download when the native lookup fails', async () => {
+    mediaStore('getMediaMetadata', () => Promise.reject(new Error('metadata unavailable')))
+    await expect(
+      getSongInfoByPath('content://media/external/audio/media/42', makeOnlineSong(), {
+        fallbackToOriginal: true,
+      })
+    ).resolves.toMatchObject({
+      id: 'Kuwo:online-1',
+      uri: 'content://media/external/audio/media/42',
+      title: 'Online Song',
+      artist: 'Online Artist',
+      duration: 200000,
+    })
+  })
+
+  it('does not fabricate a song without a downloaded path', async () => {
+    await expect(
+      getSongInfoByPath('', makeOnlineSong(), { fallbackToOriginal: true })
+    ).resolves.toBeNull()
+  })
 })

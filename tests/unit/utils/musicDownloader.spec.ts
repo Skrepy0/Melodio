@@ -100,7 +100,9 @@ describe('downloadMusic', () => {
       localPath: '/music/a.mp3',
       size: 4096,
     })
-    expect(mockedGetSongInfoByPath).toHaveBeenCalledWith('/music/a.mp3', song)
+    expect(mockedGetSongInfoByPath).toHaveBeenCalledWith('/music/a.mp3', song, {
+      fallbackToOriginal: true,
+    })
     expect(store.getAllSongs()[0].uri).toBe('/music/downloaded.mp3')
   })
 
@@ -125,13 +127,31 @@ describe('downloadMusic', () => {
     expect(useAppStore().getAllSongs()).toHaveLength(1)
   })
 
-  it('skips library insertion when metadata cannot be read', async () => {
+  it('does not insert a library entry when local song resolution returns null', async () => {
     downloader('startDownload', () => ({ path: '/music/a.mp3', size: 1 }))
     mockedGetSongInfoByPath.mockResolvedValue(null)
 
     await downloadMusic(makeOnlineSong())
 
     expect(useAppStore().getAllSongs()).toEqual([])
+  })
+
+  it('adds a completed download even when native metadata lookup fails', async () => {
+    const scanner =
+      await vi.importActual<typeof import('@/utils/audioScanner')>('@/utils/audioScanner')
+    mockedGetSongInfoByPath.mockImplementation(scanner.getSongInfoByPath)
+    const path = 'content://media/external/audio/media/42'
+    downloader('startDownload', () => ({ path, size: 2048 }))
+    mockMethod('CapacitorMediaStore', 'getMediaMetadata', () =>
+      Promise.reject(new Error('metadata unavailable'))
+    )
+
+    await downloadMusic(makeOnlineSong())
+
+    expect(useAppStore().getAllSongs()).toEqual([
+      expect.objectContaining({ uri: path, title: 'Online Song', artist: 'Online Artist' }),
+    ])
+    expect(useAppStore().getDownloadTasks()[0].status).toBe('completed')
   })
 
   it('rejects a song that is already queued or downloading', async () => {

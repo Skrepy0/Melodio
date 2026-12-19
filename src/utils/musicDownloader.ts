@@ -147,7 +147,7 @@ function buildHistoryItem(task: DownloadTaskSnapshot): DownloadHistoryItem | nul
 
 async function addDownloadedSongToLibrary(song: OnlineSong, path: string) {
   const appStore = useAppStore()
-  const newSong = await getSongInfoByPath(path, song)
+  const newSong = await getSongInfoByPath(path, song, { fallbackToOriginal: true })
   if (!newSong) {
     console.warn('无法获取歌曲信息，未添加到本地列表')
     return

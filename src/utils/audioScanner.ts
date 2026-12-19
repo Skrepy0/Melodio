@@ -81,11 +81,13 @@ export const scanAllAudio = async (retryOnPermission = true): Promise<ScanResult
  * 通过已知路径获取歌曲完整信息
  * @param path - 文件路径
  * @param originalSong - 原始歌曲信息
+ * @param options.fallbackToOriginal - 已确认下载成功时，允许使用搜索结果补全元数据
  * @returns Song 对象，失败则返回 null
  */
 export async function getSongInfoByPath(
   path: string,
-  originalSong: OnlineSong
+  originalSong: OnlineSong,
+  options: { fallbackToOriginal?: boolean } = {}
 ): Promise<Song | null> {
   if (!path) return null
 
@@ -102,7 +104,11 @@ export async function getSongInfoByPath(
   }
 
   try {
-    const result = await CapacitorMediaStore.getMediaMetadata({ filePath: path })
+    const result = await CapacitorMediaStore.getMediaMetadata({ filePath: path }).catch((error) => {
+      if (!options.fallbackToOriginal) throw error
+      console.warn('本地元数据暂不可用，使用已下载歌曲的搜索信息:', error)
+      return undefined
+    })
     const media = (result as any)?.media || {}
 
     const displayName = normalizeText(media.displayName, originalSong.name)
