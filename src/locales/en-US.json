@@ -485,6 +485,7 @@
       "theme": "Theme",
       "background": "Background",
       "language": "Language",
+      "followSystem": "Follow System",
       "queue": "Playback queue",
       "devices": "Connected devices",
       "interruptions": "Audio interruptions",

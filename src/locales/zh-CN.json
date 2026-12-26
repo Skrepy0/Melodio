@@ -485,6 +485,7 @@
       "theme": "主题",
       "background": "背景",
       "language": "语言",
+      "followSystem": "跟随系统",
       "queue": "播放队列",
       "devices": "设备连接",
       "interruptions": "音频打断",

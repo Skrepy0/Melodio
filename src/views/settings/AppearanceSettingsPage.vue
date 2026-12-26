@@ -21,14 +21,19 @@ const { t } = useI18n()
 const appStore = useAppStore()
 const router = useRouter()
 const currentLanguage = computed(() => appStore.getLanguage())
+const languageFollowSystem = computed(() => appStore.getLanguageFollowSystem())
 const currentLanguageName = computed(() => {
-  switch (currentLanguage.value) {
-    case 'zh-CN':
-      return '简体中文'
-    case 'en-US':
-      return 'English'
-    default:
-      return currentLanguage.value
+  if (!languageFollowSystem.value) {
+    switch (currentLanguage.value) {
+      case 'zh-CN':
+        return '简体中文'
+      case 'en-US':
+        return 'English'
+      default:
+        return currentLanguage.value
+    }
+  } else {
+    return t('settings.sections.followSystem')
   }
 })
 
@@ -36,6 +41,10 @@ const showLanguageSelector = async () => {
   const actionSheet = await actionSheetController.create({
     header: t('settings.languageSelectorHeader'),
     buttons: [
+      {
+        text: t('settings.sections.followSystem'),
+        handler: () => appStore.setLanguageFollowSystem(true),
+      },
       {
         text: '简体中文',
         handler: () => changeLanguage('zh-CN'),
@@ -55,6 +64,7 @@ const showLanguageSelector = async () => {
 
 const changeLanguage = (lang: string) => {
   appStore.setLanguage(lang)
+  appStore.setLanguageFollowSystem(false)
 }
 
 const goBack = () => {
@@ -388,7 +398,9 @@ onMounted(() => {
                 <span class="item-label">{{ $t('settings.language') }}</span>
               </div>
               <div class="item-right">
-                <span class="item-value">{{ currentLanguageName }}</span>
+                <span class="item-value">{{
+                  languageFollowSystem ? $t('settings.sections.followSystem') : currentLanguageName
+                }}</span>
                 <Icon :width="20" icon="mdi:chevron-right" />
               </div>
             </div>

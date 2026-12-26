@@ -86,7 +86,7 @@ describe('Settings', () => {
 
   it('shows the current language in appearance settings', () => {
     openSetting('外观与语言')
-    cy.get('.item-value').should('contain', '简体中文')
+    cy.get('.item-value').should('contain', '跟随系统')
   })
 })
 

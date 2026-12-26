@@ -22,6 +22,7 @@ function visitUpdate(state: UpdateStatus, dark = false, locale = 'zh-CN') {
     onBeforeLoad(win) {
       win.localStorage.clear()
       win.localStorage.setItem('appLanguage', locale)
+      win.localStorage.setItem('languageFollowSystem', 'false')
       win.localStorage.setItem('darkMode', String(dark))
       installNativeStubs(win)
       const nativeWin = win as any

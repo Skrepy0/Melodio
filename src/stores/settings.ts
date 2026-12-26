@@ -51,6 +51,8 @@ export const useSettingsStore = defineStore('settings', () => {
 
   const currentLanguage = ref<Lang>('zh-CN')
 
+  const languageFollowSystem = ref(true)
+
   const isI18nReady = ref(false)
 
   const audioFocusPause = ref(true)
@@ -87,16 +89,51 @@ export const useSettingsStore = defineStore('settings', () => {
     localStorage.setItem('fetchTimeOut', value.toString())
   }
 
+  function initLanguageFollowSystem() {
+    const storage = localStorage.getItem('languageFollowSystem') || ''
+    if (['true', 'false'].includes(storage)) {
+      languageFollowSystem.value = storage === 'true'
+    }
+  }
+
+  function getLanguageFollowSystem() {
+    return languageFollowSystem.value
+  }
+
+  function setLanguageFollowSystem(val: boolean) {
+    languageFollowSystem.value = val
+    localStorage.setItem('languageFollowSystem', String(val))
+    if (val) updateSystemLanguage()
+  }
+
+  function applySystemLanguage() {
+    const systemLang = getSystemLanguage()
+    const targetLang: Lang = isLang(systemLang) ? systemLang : 'en-US'
+    localStorage.setItem('appLanguage', targetLang)
+    return targetLang
+  }
+
+  // 重新获取系统语言并应用
+  function updateSystemLanguage() {
+    const targetLang: Lang = applySystemLanguage()
+    i18n.global.locale.value = targetLang
+    currentLanguage.value = targetLang
+  }
+
   function initLanguage() {
     let targetLang: Lang
-    const savedLang = localStorage.getItem('appLanguage')
-    if (savedLang && isLang(savedLang)) {
-      targetLang = savedLang
+    initLanguageFollowSystem()
+    if (languageFollowSystem.value) {
+      targetLang = applySystemLanguage()
     } else {
-      const systemLang = getSystemLanguage()
-      targetLang = isLang(systemLang) ? systemLang : 'en-US'
-      localStorage.setItem('appLanguage', targetLang)
+      const savedLang = localStorage.getItem('appLanguage')
+      if (savedLang && isLang(savedLang)) {
+        targetLang = savedLang
+      } else {
+        targetLang = applySystemLanguage()
+      }
     }
+
     i18n.global.locale.value = targetLang
     currentLanguage.value = targetLang
     isI18nReady.value = true
@@ -111,6 +148,7 @@ export const useSettingsStore = defineStore('settings', () => {
     currentLanguage.value = lang
     localStorage.setItem('appLanguage', lang)
     i18n.global.locale.value = lang
+    setLanguageFollowSystem(false)
   }
 
   function syncLanguageFromI18n() {
@@ -261,6 +299,9 @@ export const useSettingsStore = defineStore('settings', () => {
     initFetchTimeOut,
     getFetchTimeOut,
     setFetchTimeOut,
+    getLanguageFollowSystem,
+    setLanguageFollowSystem,
+    updateSystemLanguage,
     initLanguage,
     getLanguage,
     setLanguage,

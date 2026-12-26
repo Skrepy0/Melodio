@@ -6,6 +6,7 @@ import { Icon } from '@iconify/vue'
 import type { PluginListenerHandle } from '@capacitor/core'
 import { useUpdaterStore } from '@/stores/updater'
 import { releaseNotesLink, renderReleaseNotes } from '@/utils/releaseNotesMarkdown'
+import { useAppStore } from '@/stores/app'
 
 const updater = useUpdaterStore()
 const release = computed(() => updater.snapshot.release)
@@ -69,7 +70,11 @@ onMounted(async () => {
   if (disposed || !updater.supported) return
   try {
     const handle = await App.addListener('appStateChange', ({ isActive }) => {
-      if (isActive) void updater.refresh()
+      if (isActive) {
+        void updater.refresh()
+        const appStore = useAppStore()
+        if (appStore.getLanguageFollowSystem()) appStore.updateSystemLanguage()
+      }
     })
     if (disposed) await handle.remove()
     else appListener = handle

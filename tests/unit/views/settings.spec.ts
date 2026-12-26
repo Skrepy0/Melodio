@@ -974,7 +974,33 @@ describe('AppearanceSettingsPage', () => {
     await vi.waitFor(() => expect(actionSheetCreate).toHaveBeenCalled())
     const options = actionSheetCreate.mock.calls[0][0]
     expect(options.header).toBeTruthy()
-    expect(options.buttons.map((b: any) => b.text)).toEqual(['简体中文', 'English', '取消'])
+    expect(options.buttons.map((b: any) => b.text)).toEqual([
+      '跟随系统',
+      '简体中文',
+      'English',
+      '取消',
+    ])
+    expect(actionSheet.present).toHaveBeenCalled()
+  })
+
+  it('the button of "follow system" is different in different language', async () => {
+    const store = useAppStore()
+    store.setLanguage('en-US')
+    const wrapper = mountPage(AppearanceSettingsPage)
+    await nextTick()
+
+    const languageButton = wrapper
+      .findAll('button')
+      .find((b: any) => b.text().includes('settings.language') || b.text().includes('Language'))
+    await languageButton!.trigger('click')
+    await vi.waitFor(() => expect(actionSheetCreate).toHaveBeenCalled())
+    const options = actionSheetCreate.mock.calls[0][0]
+    expect(options.buttons.map((b: any) => b.text)).toEqual([
+      'Follow System',
+      '简体中文',
+      'English',
+      'Cancel',
+    ])
     expect(actionSheet.present).toHaveBeenCalled()
   })
 
@@ -990,7 +1016,7 @@ describe('AppearanceSettingsPage', () => {
     await languageButton!.trigger('click')
     await vi.waitFor(() => expect(actionSheetCreate).toHaveBeenCalled())
     const buttons = actionSheetCreate.mock.calls[0][0].buttons
-    buttons[1].handler()
+    buttons[2].handler()
     await nextTick()
 
     expect(store.getLanguage()).toBe('en-US')

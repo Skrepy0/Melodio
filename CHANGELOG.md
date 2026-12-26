@@ -7,6 +7,8 @@ Move completed entries from Unreleased into a version section before tagging.
 
 ### ✨ Changelog
 
+- Add "Follow System" as an option in the language settings
+
 ## [0.1.4] - 2026-12-19
 
 ### ✨ Changelog
