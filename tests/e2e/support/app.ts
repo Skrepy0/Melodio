@@ -14,6 +14,7 @@ export function visitApp(path = '/home', seed: Record<string, unknown> = {}) {
       win.localStorage.clear()
       // Deterministic UI: Chinese labels, light mode, no wallpaper.
       win.localStorage.setItem('appLanguage', 'zh-CN')
+      win.localStorage.setItem('languageFollowSystem', 'false')
       win.localStorage.setItem('darkMode', 'false')
       Object.entries(seed).forEach(([key, value]) => {
         win.localStorage.setItem(key, typeof value === 'string' ? value : JSON.stringify(value))
