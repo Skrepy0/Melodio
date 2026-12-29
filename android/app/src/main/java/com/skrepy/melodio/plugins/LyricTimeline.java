@@ -17,6 +17,7 @@ final class LyricTimeline {
     static final LyricTimeline EMPTY = new LyricTimeline(Collections.emptyList());
     final List<Line> lines;
     private static final Pattern STAMP = Pattern.compile("\\[(\\d+):(\\d{2})(?:[.:](\\d{1,3}))?\\]");
+    private static final Pattern LINE_TAGS = Pattern.compile("\\[[^\\]]*\\]|<\\d+:[0-5]\\d(?:[.:]\\d{1,3})?>");
     private static final Pattern OFFSET = Pattern.compile("\\[offset:([+-]?\\d+)\\]", Pattern.CASE_INSENSITIVE);
 
     LyricTimeline(List<Line> lines) { this.lines = Collections.unmodifiableList(new ArrayList<>(lines)); }
@@ -29,7 +30,7 @@ final class LyricTimeline {
         List<Line> lines = new ArrayList<>();
         for (String row : lrc.split("\\r?\\n")) {
             Matcher stamps = STAMP.matcher(row);
-            String text = row.replaceAll("\\[[^\\]]*\\]", "").trim();
+            String text = LINE_TAGS.matcher(row).replaceAll("").trim();
             while (stamps.find()) {
                 int seconds = Integer.parseInt(stamps.group(2));
                 if (seconds >= 60) continue;

@@ -29,6 +29,18 @@ describe('lyrics', () => {
     expect(parseLyrics('unsynchronized lyrics')).toEqual([])
   })
 
+  it('removes enhanced LRC word timestamps without changing line timing or literal text', () => {
+    expect(
+      parseLyrics(
+        '[offset:-250]\n[00:01.25][00:04.25]<00:01.250>测<00:01.500>试<00:02.000> <demo>!\n[00:03]<00:03.000>'
+      )
+    ).toEqual([
+      { time: 1, text: '测试 <demo>!' },
+      { time: 2.75, text: '' },
+      { time: 4, text: '测试 <demo>!' },
+    ])
+  })
+
   it('loads inline lyrics without a request and accepts missing data', async () => {
     const fetch = vi.fn()
     vi.stubGlobal('fetch', fetch)
