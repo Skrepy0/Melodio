@@ -471,7 +471,7 @@ describe('next/prev', () => {
     })
   })
 
-  it('does not wrap backwards in sequential mode', async () => {
+  it('ignores previous at the start of a sequential queue without blocking next', async () => {
     const playIndex = native('playIndex')
     const store = useAppStore()
     store.setPlayQueue(makeSongs(3))
@@ -480,6 +480,8 @@ describe('next/prev', () => {
     await store.prevSong()
 
     expect(playIndex).not.toHaveBeenCalled()
+    await store.nextSong()
+    expect(playIndex).toHaveBeenCalledWith(expect.objectContaining({ index: 1, autoPlay: true }))
   })
 
   it('wraps backwards in repeat-one mode', async () => {

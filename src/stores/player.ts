@@ -794,20 +794,20 @@ export const usePlayerStore = defineStore('player', () => {
 
   async function prevSong() {
     if (switchPromise || playQueue.value.length === 0) return
+    // A no-op must not leave a resolved promise blocking subsequent track changes.
+    if (
+      !playQueueRepeat.value &&
+      playMode.value === 'sequential' &&
+      playData.value.currentIndex <= 0
+    ) {
+      return
+    }
     isSwitchingSong.value = true
 
     switchPromise = (async () => {
       try {
         if (playMode.value === 'shuffle') {
           await audio.previous()
-          return
-        }
-        // Sequential mode does not wrap backwards either.
-        if (
-          !playQueueRepeat.value &&
-          playMode.value === 'sequential' &&
-          playData.value.currentIndex <= 0
-        ) {
           return
         }
         const prevIndex =
