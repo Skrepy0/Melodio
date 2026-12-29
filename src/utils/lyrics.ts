@@ -28,7 +28,8 @@ export function parseLyrics(lrc: string): LyricLine[] {
   const lines: LyricLine[] = []
   for (const line of lrc.split(/\r?\n/)) {
     const stamps = [...line.matchAll(/\[(\d+):(\d{2})(?:[.:](\d{1,3}))?\]/g)]
-    const text = line.replace(/\[[^\]]*\]/g, '').trim()
+    // Enhanced LRC word timestamps are not part of the displayed line.
+    const text = line.replace(/\[[^\]]*\]|<\d+:[0-5]\d(?:[.:]\d{1,3})?>/g, '').trim()
     for (const stamp of stamps) {
       if (Number(stamp[2]) >= 60) continue
       lines.push({
