@@ -8,6 +8,7 @@ Move completed entries from Unreleased into a version section before tagging.
 ### ✨ Changelog
 
 - Add "Follow System" as an option in the language settings
+- Prevent enhanced LRC word-level timestamps from leaking into playback page and notification bar lyrics (@ikunabc)
 
 ## [0.1.4] - 2026-12-19
 
